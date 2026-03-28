@@ -1,0 +1,73 @@
+import asyncio
+import json
+import os
+
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+router = APIRouter()
+
+
+class BenchmarkRunRequest(BaseModel):
+    iterations: int = Field(default=5, ge=1, le=200)
+    submitToFhir: bool = False
+
+
+@router.post("/benchmark/run")
+async def run_benchmark(
+    payload: BenchmarkRunRequest,
+    authorization: str = Header(default=""),
+):
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Invalid bearer token")
+
+    cmd = [
+        "python3",
+        "/app-root/scripts/benchmark_publish.py",
+        "--iterations",
+        str(payload.iterations),
+    ]
+
+    if payload.submitToFhir:
+        cmd.append("--submit-to-fhir")
+
+    env = os.environ.copy()
+    env["BENCHMARK_API_BASE"] = "http://localhost:8000"
+    env["BENCHMARK_AUTH_TOKEN"] = token
+
+    process = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+
+    stdout_bytes, stderr_bytes = await process.communicate()
+    stdout = stdout_bytes.decode("utf-8", errors="replace")
+    stderr = stderr_bytes.decode("utf-8", errors="replace")
+
+    if process.returncode != 0:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": "Benchmark process failed",
+                "stdout": stdout,
+                "stderr": stderr,
+            },
+        )
+
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError:
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": "Benchmark output is not valid JSON",
+                "stdout": stdout,
+                "stderr": stderr,
+            },
+        )

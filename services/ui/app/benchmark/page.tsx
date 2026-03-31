@@ -49,7 +49,7 @@ type AccessResult = {
 
 type BenchmarkResult = PublishResult | ConsentResult | AccessResult;
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
 function getStoredToken(): string | null {
   if (typeof window === 'undefined') return null;

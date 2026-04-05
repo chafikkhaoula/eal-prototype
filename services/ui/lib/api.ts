@@ -1,14 +1,77 @@
-import { getStoredSession } from "./session";
+const API_BASE = "/backend";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api";
+export { API_BASE };
+
+type StoredSession = {
+  token?: string;
+  username?: string;
+  role?: string;
+  allowedPages?: string[];
+};
+
+function safeJsonParse<T>(raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeToken(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("Bearer ")) {
+    return trimmed.slice("Bearer ".length).trim();
+  }
+
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    const parsed = safeJsonParse<string>(trimmed);
+    if (typeof parsed === "string" && parsed.trim()) {
+      return parsed.trim();
+    }
+  }
+
+  return trimmed;
+}
+
+function getStoredSession(): StoredSession | null {
+  if (typeof window === "undefined") return null;
+
+  const raw = localStorage.getItem("eal_session") || sessionStorage.getItem("eal_session");
+  if (!raw) return null;
+
+  return safeJsonParse<StoredSession>(raw);
+}
+
+function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+
+  // 1) Prefer the structured session used by the app
+  const session = getStoredSession();
+  const sessionToken = normalizeToken(session?.token);
+  if (sessionToken) return sessionToken;
+
+  // 2) Fallback to raw token key
+  const rawToken =
+    localStorage.getItem("token") ||
+    sessionStorage.getItem("token") ||
+    localStorage.getItem("authToken") ||
+    sessionStorage.getItem("authToken") ||
+    localStorage.getItem("accessToken") ||
+    sessionStorage.getItem("accessToken");
+
+  const normalized = rawToken ? normalizeToken(rawToken) : null;
+  if (normalized) return normalized;
+
+  return null;
+}
 
 async function parseResponse(response: Response) {
   const text = await response.text();
-
-  if (!text) {
-    return {};
-  }
+  if (!text) return {};
 
   try {
     return JSON.parse(text);
@@ -20,13 +83,11 @@ async function parseResponse(response: Response) {
 function buildAuthHeaders(skipAuth = false): HeadersInit {
   const headers: HeadersInit = {};
 
-  if (skipAuth) {
-    return headers;
-  }
+  if (skipAuth) return headers;
 
-  const session = getStoredSession();
-  if (session?.token) {
-    headers["Authorization"] = `Bearer ${session.token}`;
+  const token = getStoredToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
   return headers;
@@ -42,7 +103,9 @@ export async function apiGet(path: string) {
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(JSON.stringify(data));
+    throw new Error(
+      typeof data === "object" ? JSON.stringify(data) : "Request failed"
+    );
   }
 
   return data;
@@ -63,7 +126,9 @@ export async function apiPost(path: string, body: unknown) {
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(JSON.stringify(data));
+    throw new Error(
+      typeof data === "object" ? JSON.stringify(data) : "Request failed"
+    );
   }
 
   return data;
@@ -79,8 +144,12 @@ export async function apiPostForm(path: string, formData: FormData) {
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(JSON.stringify(data));
+    throw new Error(
+      typeof data === "object" ? JSON.stringify(data) : "Request failed"
+    );
   }
 
   return data;
 }
+
+export { getStoredSession, getStoredToken };

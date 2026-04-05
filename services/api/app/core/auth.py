@@ -61,7 +61,6 @@ OPEN_PREFIXES = (
     "/docs",
     "/redoc",
     "/openapi.json",
-    "/verify-cid",
 )
 
 API_ROLE_RULES = [
@@ -72,6 +71,8 @@ API_ROLE_RULES = [
     ("/consent", {"ConsentManager", "Researcher", "Admin"}),
     ("/access-request", {"Requester", "Researcher", "Admin"}),
     ("/audit/", {"Auditor", "Admin"}),
+    ("/verify-cid/", {"Auditor", "Admin"}),
+    ("/view-cid/", {"Auditor", "Admin"}),
     ("/benchmark/run", {"Researcher", "Admin"}),
     ("/flush", {"Researcher", "Admin"}),
     ("/auth/me", {"Clinician", "ConsentManager", "Requester", "Auditor", "Researcher", "Admin"}),

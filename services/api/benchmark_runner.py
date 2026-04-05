@@ -66,7 +66,7 @@ def run_publish():
                 "observationSystem": "http://loinc.org",
                 "observationDisplay": "Body Weight",
                 "effectiveDateTime": "2026-03-23T10:00:00Z",
-                "valueQuantity": 70 + (i % 5),
+                "valueQuantity": {"value": 70 + (i % 5), "unit": "kg", "system": "http://unitsofmeasure.org", "code": "kg"},
                 "submitToFhir": SUBMIT_TO_FHIR,
             }
 

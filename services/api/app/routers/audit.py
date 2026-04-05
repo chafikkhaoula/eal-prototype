@@ -1,19 +1,81 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Request
 from app.clients.fabric import get_patient_timeline
 from app.clients.ipfs import gateway_url_for_cid
 
 router = APIRouter()
 
+FULL_VIEW_ROLES = {"Auditor", "Admin", "auditor", "admin"}
+
+
+def can_view_full(role: str) -> bool:
+    return role in FULL_VIEW_ROLES
+
 
 def redact_receipt(receipt: dict, role: str) -> dict:
-    if role == "auditor":
+    if can_view_full(role):
         return receipt
 
     redacted = dict(receipt)
-    redacted["bundleCID"] = "[REDACTED]"
-    redacted["fileCID"] = "[REDACTED]"
-    redacted["requestOrg"] = "[REDACTED]"
+    if redacted.get("bundleCID"):
+        redacted["bundleCID"] = "[REDACTED]"
+    if redacted.get("fileCID"):
+        redacted["fileCID"] = "[REDACTED]"
+    if redacted.get("requestOrg"):
+        redacted["requestOrg"] = "[REDACTED]"
     return redacted
+
+
+def build_details(receipt: dict, role: str) -> dict:
+    event_type = receipt.get("eventType", "")
+    full = can_view_full(role)
+
+    details = {
+        "patientPseudoId": receipt.get("patientPseudoId"),
+        "eventType": event_type,
+        "decision": receipt.get("decision", ""),
+        "resourceType": receipt.get("resourceType", ""),
+        "purpose": receipt.get("purpose", ""),
+        "policyVersion": receipt.get("policyVersion", ""),
+        "profileVersion": receipt.get("profileVersion", ""),
+        "validationPassed": receipt.get("validationPassed", False),
+        "txTimestamp": receipt.get("txTimestamp", ""),
+    }
+
+    if event_type == "CONSENT_UPDATE":
+        details["consentData"] = {
+            "resourceTypes": receipt.get("resourceType", ""),
+            "purpose": receipt.get("purpose", ""),
+            "policyVersion": receipt.get("policyVersion", ""),
+        }
+
+    elif event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}:
+        details["accessData"] = {
+            "decision": receipt.get("decision", ""),
+            "requestOrg": receipt.get("requestOrg", "") if full else "[REDACTED]",
+            "resourceType": receipt.get("resourceType", ""),
+            "purpose": receipt.get("purpose", ""),
+            "policyVersion": receipt.get("policyVersion", ""),
+        }
+
+    elif event_type == "CID_ANCHOR":
+        bundle_cid = receipt.get("bundleCID", "")
+        details["publishData"] = {
+            "bundleCID": bundle_cid if full else "[REDACTED]",
+            "resourceType": receipt.get("resourceType", ""),
+            "purpose": receipt.get("purpose", ""),
+            "gatewayUrl": gateway_url_for_cid(bundle_cid) if full and bundle_cid else None,
+        }
+
+    elif event_type == "FILE_CID_ANCHOR":
+        file_cid = receipt.get("fileCID", "")
+        details["publishData"] = {
+            "fileCID": file_cid if full else "[REDACTED]",
+            "resourceType": receipt.get("resourceType", ""),
+            "purpose": receipt.get("purpose", ""),
+            "gatewayUrl": gateway_url_for_cid(file_cid) if full and file_cid else None,
+        }
+
+    return details
 
 
 def timeline_item(receipt: dict, role: str) -> dict:
@@ -40,7 +102,9 @@ def timeline_item(receipt: dict, role: str) -> dict:
         cid = receipt.get("fileCID", "")
         summary = "File CID anchored"
 
-    if role != "auditor" and cid:
+    full = can_view_full(role)
+
+    if not full and cid:
         cid_value = "[REDACTED]"
         gateway_url = None
     else:
@@ -48,7 +112,7 @@ def timeline_item(receipt: dict, role: str) -> dict:
         gateway_url = gateway_url_for_cid(cid) if cid else None
 
     request_org = receipt.get("requestOrg", "")
-    if role != "auditor" and request_org:
+    if not full and request_org:
         request_org = "[REDACTED]"
 
     return {
@@ -67,11 +131,15 @@ def timeline_item(receipt: dict, role: str) -> dict:
         "policyVersion": receipt.get("policyVersion", ""),
         "profileVersion": receipt.get("profileVersion", ""),
         "validationPassed": receipt.get("validationPassed", False),
+        "details": build_details(receipt, role),
+        "rawReceipt": redact_receipt(receipt, role),
     }
 
 
 @router.get("/audit/{patientPseudoId}")
-async def audit(patientPseudoId: str, role: str = Query(default="user")):
+async def audit(patientPseudoId: str, request: Request):
+    payload = getattr(request.state, "user", {}) or {}
+    role = payload.get("role", "user")
     receipts = get_patient_timeline(patientPseudoId)
     receipts = sorted(receipts, key=lambda x: x.get("txTimestamp", ""))
 

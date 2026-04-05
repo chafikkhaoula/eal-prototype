@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { apiPost } from '../../lib/api';
 
-type Workflow = 'publish' | 'consent' | 'access';
+type Workflow = 'publish' | 'consent' | 'access' | 'audit';
 type PublishScenario = 'sync' | 'async';
 type ConsentScenario = 'update_same_patient' | 'create_many_patients';
 type AccessScenario = 'granted' | 'denied';
+type AuditScenario = 'timeline_only' | 'timeline_plus_verify';
 
 type PublishResult = {
   workflow: 'publish';
@@ -47,59 +49,21 @@ type AccessResult = {
   total_wall_seconds: number;
 };
 
-type BenchmarkResult = PublishResult | ConsentResult | AccessResult;
+type AuditResult = {
+  workflow: 'audit';
+  scenario: AuditScenario;
+  iterations: number;
+  success_count: number;
+  error_count: number;
+  avg_ms: number;
+  p95_ms: number;
+  rps: number;
+  total_wall_seconds: number;
+  timeline_reconstruction_ms?: number;
+  cid_verification_ms?: number;
+};
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
-
-function getStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-
-  const directKeys = [
-    'token',
-    'authToken',
-    'accessToken',
-    'jwt',
-    'jwtToken',
-  ];
-
-  for (const key of directKeys) {
-    const v = localStorage.getItem(key) || sessionStorage.getItem(key);
-    if (v && v.trim()) return v;
-  }
-
-  const jsonKeys = [
-    'auth',
-    'user',
-    'session',
-    'authState',
-    'eal_auth',
-  ];
-
-  for (const key of jsonKeys) {
-    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
-    if (!raw) continue;
-
-    try {
-      const parsed = JSON.parse(raw);
-      const candidate =
-        parsed?.token ||
-        parsed?.accessToken ||
-        parsed?.authToken ||
-        parsed?.jwt ||
-        parsed?.jwtToken ||
-        parsed?.user?.token ||
-        parsed?.user?.accessToken;
-
-      if (candidate && typeof candidate === 'string') {
-        return candidate;
-      }
-    } catch {
-      // ignore invalid JSON
-    }
-  }
-
-  return null;
-}
+type BenchmarkResult = PublishResult | ConsentResult | AccessResult | AuditResult;
 
 export default function BenchmarkPage() {
   const [workflow, setWorkflow] = useState<Workflow>('publish');
@@ -124,9 +88,15 @@ export default function BenchmarkPage() {
         { value: 'create_many_patients', label: 'Create many patients' },
       ];
     }
+    if (workflow === 'access') {
+      return [
+        { value: 'granted', label: 'Granted' },
+        { value: 'denied', label: 'Denied' },
+      ];
+    }
     return [
-      { value: 'granted', label: 'Granted' },
-      { value: 'denied', label: 'Denied' },
+      { value: 'timeline_only', label: 'Timeline only' },
+      { value: 'timeline_plus_verify', label: 'Timeline + verify CID' },
     ];
   }, [workflow]);
 
@@ -134,6 +104,7 @@ export default function BenchmarkPage() {
     if (workflow === 'publish') setScenario('sync');
     if (workflow === 'consent') setScenario('update_same_patient');
     if (workflow === 'access') setScenario('granted');
+    if (workflow === 'audit') setScenario('timeline_only');
     setResult(null);
     setError('');
   }, [workflow]);
@@ -144,13 +115,6 @@ export default function BenchmarkPage() {
     setResult(null);
 
     try {
-      const token = getStoredToken();
-      if (!token) {
-        throw new Error(
-          'Missing token. Please log in again. Open browser console and check localStorage/sessionStorage keys.'
-        );
-      }
-
       const payload: Record<string, unknown> = {
         workflow,
         scenario,
@@ -161,25 +125,7 @@ export default function BenchmarkPage() {
         payload.submitToFhir = submitToFhir;
       }
 
-      const response = await fetch(`${API_BASE}/benchmark/run`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        const detail =
-          typeof data?.detail === 'string'
-            ? data.detail
-            : JSON.stringify(data?.detail ?? data);
-        throw new Error(detail || 'Benchmark failed');
-      }
-
+      const data = await apiPost('/benchmark/run', payload);
       setResult(data as BenchmarkResult);
     } catch (e: any) {
       setError(e?.message || 'Benchmark failed');
@@ -193,7 +139,7 @@ export default function BenchmarkPage() {
       <div style={styles.headerBlock}>
         <h1 style={styles.h1}>Benchmark</h1>
         <p style={styles.subtext}>
-          Compare accountable workflow performance across Publish, Consent, and Access.
+          Compare accountable workflow performance across Publish, Consent, Access, and Audit.
         </p>
       </div>
 
@@ -211,6 +157,7 @@ export default function BenchmarkPage() {
               <option value="publish">Publish</option>
               <option value="consent">Consent</option>
               <option value="access">Access</option>
+              <option value="audit">Audit</option>
             </select>
           </label>
 
@@ -279,22 +226,30 @@ export default function BenchmarkPage() {
             <Metric label="Success count" value={String(result.success_count)} />
             <Metric label="Error count" value={String(result.error_count)} />
 
-            {'flush_ms' in result && typeof result.flush_ms === 'number' && (
-              <Metric label="Flush cost" value={`${result.flush_ms} ms`} />
+            {result.workflow === 'publish' && result.flush_ms !== undefined && (
+              <Metric label="Flush time" value={`${result.flush_ms} ms`} />
             )}
 
-            {'granted_count' in result && (
+            {result.workflow === 'access' && (
               <>
                 <Metric label="Granted count" value={String(result.granted_count)} />
                 <Metric label="Denied count" value={String(result.denied_count)} />
               </>
             )}
+
+            {result.workflow === 'audit' && result.timeline_reconstruction_ms !== undefined && (
+              <Metric label="Timeline reconstruction" value={`${result.timeline_reconstruction_ms} ms`} />
+            )}
+
+            {result.workflow === 'audit' && result.cid_verification_ms !== undefined && (
+              <Metric label="CID verification" value={`${result.cid_verification_ms} ms`} />
+            )}
           </div>
 
-          <div style={styles.rawBox}>
-            <h3 style={styles.h3}>Raw JSON</h3>
+          <details style={styles.details}>
+            <summary>Raw JSON</summary>
             <pre style={styles.pre}>{JSON.stringify(result, null, 2)}</pre>
-          </div>
+          </details>
         </section>
       )}
     </main>
@@ -310,121 +265,59 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles: { [key: string]: React.CSSProperties } = {
-  page: {
-    padding: '24px',
-    maxWidth: '1100px',
-    margin: '0 auto',
-    display: 'grid',
-    gap: '20px',
-  },
-  headerBlock: {
-    display: 'grid',
-    gap: '8px',
-  },
-  h1: {
-    margin: 0,
-    fontSize: '30px',
-    fontWeight: 700,
-  },
-  h2: {
-    margin: 0,
-    fontSize: '20px',
-    fontWeight: 700,
-  },
-  h3: {
-    margin: 0,
-    fontSize: '16px',
-    fontWeight: 700,
-  },
-  subtext: {
-    margin: 0,
-    color: '#555',
-  },
+const styles: Record<string, CSSProperties> = {
+  page: { display: 'grid', gap: '16px', padding: '24px', maxWidth: '1100px', margin: '0 auto' },
+  headerBlock: { display: 'grid', gap: '6px' },
+  h1: { margin: 0, fontSize: '2rem', fontWeight: 800 },
+  subtext: { margin: 0, color: '#64748b', lineHeight: 1.5 },
   card: {
-    border: '1px solid #ddd',
-    borderRadius: '12px',
+    background: '#fff',
+    borderRadius: '18px',
+    border: '1px solid #e5e7eb',
     padding: '20px',
+    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.06)',
     display: 'grid',
     gap: '16px',
-    background: '#fff',
   },
+  h2: { margin: 0, fontSize: '1.1rem', fontWeight: 700 },
   grid: {
     display: 'grid',
     gap: '14px',
-    maxWidth: '520px',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+    alignItems: 'end',
   },
-  label: {
-    display: 'grid',
-    gap: '6px',
-  },
-  labelText: {
-    fontWeight: 600,
-  },
+  label: { display: 'grid', gap: '8px' },
+  labelText: { fontWeight: 600, color: '#111827' },
   input: {
-    height: '40px',
-    padding: '8px 10px',
-    borderRadius: '8px',
-    border: '1px solid #ccc',
-    fontSize: '14px',
+    borderRadius: '12px',
+    border: '1px solid #cbd5e1',
+    padding: '10px 12px',
+    fontSize: '0.95rem',
+    outline: 'none',
+    background: '#fff',
   },
-  checkboxRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    fontWeight: 500,
-  },
+  checkboxRow: { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '42px', fontWeight: 600, color: '#0f172a' },
   button: {
-    width: 'fit-content',
-    minWidth: '160px',
-    height: '42px',
-    padding: '0 16px',
     border: 'none',
-    borderRadius: '10px',
-    cursor: 'pointer',
-    background: '#111',
+    borderRadius: '999px',
+    background: 'linear-gradient(135deg, #2563eb, #4f46e5)',
     color: '#fff',
-    fontWeight: 600,
+    padding: '12px 18px',
+    fontWeight: 700,
+    cursor: 'pointer',
+    width: 'fit-content',
   },
   errorBox: {
-    border: '1px solid #f0b7b7',
-    background: '#fff3f3',
-    color: '#8a1f1f',
-    borderRadius: '12px',
-    padding: '16px',
-    whiteSpace: 'pre-wrap',
+    border: '1px solid rgba(220, 38, 38, 0.25)',
+    background: 'rgba(254, 226, 226, 0.7)',
+    color: '#991b1b',
+    borderRadius: '16px',
+    padding: '14px 16px',
   },
-  resultsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-    gap: '12px',
-  },
-  metricCard: {
-    border: '1px solid #e4e4e4',
-    borderRadius: '10px',
-    padding: '14px',
-    background: '#fafafa',
-  },
-  metricLabel: {
-    fontSize: '13px',
-    color: '#666',
-    marginBottom: '6px',
-  },
-  metricValue: {
-    fontSize: '18px',
-    fontWeight: 700,
-  },
-  rawBox: {
-    display: 'grid',
-    gap: '10px',
-  },
-  pre: {
-    margin: 0,
-    padding: '14px',
-    background: '#0f172a',
-    color: '#e2e8f0',
-    borderRadius: '10px',
-    overflowX: 'auto',
-    fontSize: '13px',
-  },
+  resultsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' },
+  metricCard: { borderRadius: '14px', border: '1px solid #e5e7eb', padding: '14px', background: '#f8fafc', display: 'grid', gap: '6px' },
+  metricLabel: { fontSize: '0.85rem', color: '#64748b' },
+  metricValue: { fontSize: '1rem', fontWeight: 700, color: '#111827' },
+  details: { background: '#f8fafc', borderRadius: '14px', padding: '10px 12px' },
+  pre: { overflowX: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: 0 },
 };

@@ -1,8 +1,76 @@
-from fastapi import APIRouter
+import json
+from typing import Any
+
 import httpx
-from app.clients.ipfs import stat_cid, gateway_url_for_cid
+from fastapi import APIRouter
+
+from app.clients.ipfs import cat_cid, stat_cid, gateway_url_for_cid
 
 router = APIRouter()
+
+
+def _safe_text(content: bytes) -> str | None:
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _summarize_bundle(data: dict[str, Any]) -> dict[str, Any]:
+    entries = data.get("entry", []) if isinstance(data.get("entry"), list) else []
+    resources: list[dict[str, Any]] = []
+    counts: dict[str, int] = {}
+
+    for entry in entries:
+        resource = entry.get("resource", {}) if isinstance(entry, dict) else {}
+        rtype = resource.get("resourceType", "Unknown")
+        counts[rtype] = counts.get(rtype, 0) + 1
+
+        summary: dict[str, Any] = {"resourceType": rtype}
+
+        if rtype == "Patient":
+            summary["id"] = resource.get("id")
+            names = resource.get("name", [])
+            if names and isinstance(names, list):
+                summary["name"] = names[0].get("text") or " ".join(
+                    names[0].get("given", []) + [names[0].get("family", "")]
+                ).strip()
+            summary["gender"] = resource.get("gender")
+            summary["birthDate"] = resource.get("birthDate")
+
+        elif rtype == "Observation":
+            code = (resource.get("code") or {}).get("coding", [{}])[0] if isinstance(resource.get("code"), dict) else {}
+            summary["code"] = code.get("code")
+            summary["display"] = code.get("display")
+            vq = resource.get("valueQuantity", {})
+            if isinstance(vq, dict):
+                summary["value"] = vq.get("value")
+                summary["unit"] = vq.get("unit")
+            summary["effectiveDateTime"] = resource.get("effectiveDateTime")
+
+        elif rtype == "Condition":
+            code = (resource.get("code") or {}).get("coding", [{}])[0] if isinstance(resource.get("code"), dict) else {}
+            summary["code"] = code.get("code")
+            summary["display"] = code.get("display")
+            summary["clinicalStatus"] = ((resource.get("clinicalStatus") or {}).get("coding", [{}])[0] or {}).get("code")
+
+        elif rtype == "DocumentReference":
+            summary["status"] = resource.get("status")
+            summary["description"] = resource.get("description")
+            content_list = resource.get("content", [])
+            if content_list and isinstance(content_list, list):
+                attachment = content_list[0].get("attachment", {})
+                summary["contentType"] = attachment.get("contentType")
+                summary["url"] = attachment.get("url")
+
+        resources.append(summary)
+
+    return {
+        "resourceCount": len(entries),
+        "resourceTypes": sorted(counts.keys()),
+        "counts": counts,
+        "resources": resources[:20],
+    }
 
 
 @router.get("/verify-cid/{cid}")
@@ -31,3 +99,55 @@ async def verify_cid(cid: str):
             "gatewayUrl": gateway_url_for_cid(cid),
             "rpcChecked": True,
         }
+
+
+@router.get("/view-cid/{cid}")
+async def view_cid(cid: str):
+    stat = await stat_cid(cid)
+    content = await cat_cid(cid)
+
+    response: dict[str, Any] = {
+        "cid": cid,
+        "gatewayUrl": gateway_url_for_cid(cid),
+        "size": stat.get("Size"),
+        "kind": "binary",
+    }
+
+    text = _safe_text(content)
+    if text is None:
+        response["summary"] = {
+            "message": "Binary content detected. Use the gateway URL for direct retrieval if authorized."
+        }
+        return response
+
+    response["previewText"] = text[:500]
+    response["fullText"] = text
+
+    try:
+        data = json.loads(text)
+    except Exception:
+        response["kind"] = "text"
+        response["summary"] = {
+            "message": "Plain text content detected."
+        }
+        return response
+
+    if isinstance(data, dict) and data.get("resourceType") == "Bundle":
+        response["kind"] = "fhir_bundle"
+        response["summary"] = _summarize_bundle(data)
+        response["rawJson"] = data
+        return response
+
+    if isinstance(data, dict):
+        response["kind"] = "json"
+        response["summary"] = {
+            "keys": sorted(list(data.keys()))[:20],
+            "message": "JSON content detected."
+        }
+        response["rawJson"] = data
+        return response
+
+    response["kind"] = "json"
+    response["summary"] = {"message": "JSON array or scalar content detected."}
+    response["rawJson"] = data
+    return response

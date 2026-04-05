@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 class BenchmarkRunRequest(BaseModel):
-    workflow: Literal["publish", "consent", "access"] = "publish"
+    workflow: Literal["publish", "consent", "access", "audit"] = "publish"
     iterations: int = Field(default=10, ge=1, le=500)
     submitToFhir: bool = False
     scenario: Optional[str] = None

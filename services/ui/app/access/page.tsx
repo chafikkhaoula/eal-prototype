@@ -14,18 +14,18 @@ const scenarios = [
     purpose: "treatment"
   },
   {
-    label: "Denied unknown org",
+    label: "Denied non-authorized organization",
     patientPseudoId: "demo-pat-cons-001",
-    requestOrg: "org-Z",
+    requestOrg: "org-C",
     resourceType: "Observation",
     purpose: "treatment"
   },
   {
-    label: "Denied wrong purpose",
+    label: "Denied purpose mismatch",
     patientPseudoId: "demo-pat-cons-001",
     requestOrg: "org-A",
     resourceType: "Observation",
-    purpose: "research"
+    purpose: "emergency"
   },
   {
     label: "Allowed document access",
@@ -34,6 +34,14 @@ const scenarios = [
     resourceType: "DocumentReference",
     purpose: "treatment"
   }
+];
+
+const organizationOptions = [
+  "org-A",
+  "org-B",
+  "org-C",
+  "org-Lab",
+  "org-Clinic"
 ];
 
 const resourceOptions = [
@@ -46,12 +54,46 @@ const resourceOptions = [
 const purposeOptions = [
   "treatment",
   "emergency",
-  "research",
-  "billing"
+  "care-coordination",
+  "follow-up",
+  "second-opinion"
 ];
 
 function prettyJson(data: unknown) {
   return JSON.stringify(data, null, 2);
+}
+
+function getErrorMessage(err: unknown) {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message);
+      if (typeof parsed?.detail === "string") return parsed.detail;
+      if (typeof parsed?.message === "string") return parsed.message;
+      if (typeof parsed?.raw === "string") return parsed.raw;
+      return err.message;
+    } catch {
+      return err.message;
+    }
+  }
+  return "Unknown error";
+}
+
+function renderFormErrors(formErrors: Record<string, string>) {
+  const items = Object.entries(formErrors);
+  if (items.length === 0) return null;
+
+  return (
+    <section className="card errorCard">
+      <div className="error">
+        <strong>Please correct the form:</strong>
+        <ul style={{ margin: "8px 0 0 18px" }}>
+          {items.map(([field, message]) => (
+            <li key={field}>{message}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
 }
 
 function SummaryRow({
@@ -79,6 +121,7 @@ export default function AccessPage() {
 
   const [resultData, setResultData] = useState<AccessResult | null>(null);
   const [error, setError] = useState("");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const decision = useMemo(() => {
@@ -122,8 +165,23 @@ export default function AccessPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+
+    if (!patientPseudoId.trim()) nextErrors.patientPseudoId = "Patient pseudonym is required.";
+    if (!requestOrg.trim()) nextErrors.requestOrg = "Requesting organization is required.";
+    if (!resourceType.trim()) nextErrors.resourceType = "Resource type is required.";
+    if (!purpose.trim()) nextErrors.purpose = "Purpose is required.";
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      setError("Please correct the form errors.");
+      setResultData(null);
+      return;
+    }
+
     setBusy(true);
     setError("");
+    setFormErrors({});
     setResultData(null);
 
     try {
@@ -136,7 +194,7 @@ export default function AccessPage() {
 
       setResultData(data as AccessResult);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(getErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -195,11 +253,17 @@ export default function AccessPage() {
           <div className="grid two">
             <label>
               Requesting organization
-              <input
+              <select
                 value={requestOrg}
                 onChange={(event) => setRequestOrg(event.target.value)}
                 required
-              />
+              >
+                {organizationOptions.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
             </label>
 
             <label>
@@ -230,6 +294,8 @@ export default function AccessPage() {
               ))}
             </select>
           </label>
+
+          {renderFormErrors(formErrors)}
 
           <section className="card">
             <div className="sectionHeader">

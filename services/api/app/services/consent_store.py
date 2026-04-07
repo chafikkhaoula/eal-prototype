@@ -44,6 +44,8 @@ def upsert_consent_policy(payload: dict) -> dict:
         "resourceTypes": payload["resourceTypes"],
         "purpose": payload["purpose"],
         "enabled": payload.get("enabled", True),
+        "validFrom": payload.get("validFrom"),
+        "validUntil": payload.get("validUntil"),
         "version": next_version,
         "updatedAt": _now_utc_z(),
     }

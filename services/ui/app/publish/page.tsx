@@ -13,7 +13,9 @@ const clinicalPresets = [
     display: "Oxygen saturation in Arterial blood by Pulse oximetry",
     unit: "%",
     unitCode: "%",
-    value: "98"
+    value: "98",
+    min: 0,
+    max: 100
   },
   {
     label: "Respiratory rate",
@@ -22,7 +24,9 @@ const clinicalPresets = [
     display: "Respiratory rate",
     unit: "breaths/minute",
     unitCode: "/min",
-    value: "16"
+    value: "16",
+    min: 0,
+    max: 80
   },
   {
     label: "Body temperature",
@@ -31,7 +35,9 @@ const clinicalPresets = [
     display: "Body temperature",
     unit: "°C",
     unitCode: "Cel",
-    value: "37"
+    value: "37",
+    min: 30,
+    max: 45
   },
   {
     label: "Heart rate",
@@ -40,7 +46,9 @@ const clinicalPresets = [
     display: "Heart rate",
     unit: "beats/minute",
     unitCode: "/min",
-    value: "75"
+    value: "75",
+    min: 0,
+    max: 250
   },
   {
     label: "Body weight",
@@ -49,7 +57,9 @@ const clinicalPresets = [
     display: "Body weight",
     unit: "kg",
     unitCode: "kg",
-    value: "70"
+    value: "70",
+    min: 0,
+    max: 500
   },
   {
     label: "Blood glucose",
@@ -58,12 +68,57 @@ const clinicalPresets = [
     display: "Glucose [Mass/volume] in Blood",
     unit: "mg/dL",
     unitCode: "mg/dL",
-    value: "95"
+    value: "95",
+    min: 0,
+    max: 1000
   }
+];
+
+const genderOptions = ["female", "male", "other", "unknown"];
+const purposeOptions = ["treatment", "emergency", "care-coordination", "follow-up", "second-opinion"];
+
+const documentTypePresets = [
+  { code: "34108-1", system: "http://loinc.org", display: "Outpatient Note" },
+  { code: "18842-5", system: "http://loinc.org", display: "Discharge summary" },
+  { code: "11502-2", system: "http://loinc.org", display: "Laboratory report" },
+  { code: "18748-4", system: "http://loinc.org", display: "Diagnostic imaging report" }
 ];
 
 function prettyJson(data: unknown) {
   return JSON.stringify(data, null, 2);
+}
+
+function getErrorMessage(err: unknown) {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message);
+      if (typeof parsed?.detail === "string") return parsed.detail;
+      if (typeof parsed?.message === "string") return parsed.message;
+      if (typeof parsed?.raw === "string") return parsed.raw;
+      return err.message;
+    } catch {
+      return err.message;
+    }
+  }
+  return "Unknown error";
+}
+
+function renderFormErrors(formErrors: Record<string, string>) {
+  const items = Object.entries(formErrors);
+  if (items.length === 0) return null;
+
+  return (
+    <section className="card errorCard">
+      <div className="error">
+        <strong>Please correct the form:</strong>
+        <ul style={{ margin: "8px 0 0 18px" }}>
+          {items.map(([field, message]) => (
+            <li key={field}>{message}</li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
 }
 
 function SummaryRow({
@@ -116,6 +171,8 @@ export default function PublishPage() {
   const [obsValue, setObsValue] = useState("98");
   const [obsUnit, setObsUnit] = useState("%");
   const [obsUnitCode, setObsUnitCode] = useState("%");
+  const [obsMin, setObsMin] = useState(0);
+  const [obsMax, setObsMax] = useState(100);
   const [obsSubmitToFhir, setObsSubmitToFhir] = useState("false");
   const [obsEvidenceMode, setObsEvidenceMode] = useState<"sync" | "async">("sync");
 
@@ -134,11 +191,20 @@ export default function PublishPage() {
 
   const [resultData, setResultData] = useState<PublishResult | null>(null);
   const [error, setError] = useState("");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const activePatientId = useMemo(() => {
     return tab === "observation" ? obsPatientPseudoId : docPatientPseudoId;
   }, [tab, obsPatientPseudoId, docPatientPseudoId]);
+
+  const activeObservationPreset = useMemo(() => {
+    return clinicalPresets.find((item) => item.code === obsCode) ?? clinicalPresets[0];
+  }, [obsCode]);
+
+  const activeDocumentPreset = useMemo(() => {
+    return documentTypePresets.find((item) => item.code === docTypeCode) ?? documentTypePresets[0];
+  }, [docTypeCode]);
 
   const primaryBundleCid = useMemo(() => {
     if (!resultData) {
@@ -168,6 +234,19 @@ export default function PublishPage() {
     setObsUnit(preset.unit);
     setObsUnitCode(preset.unitCode);
     setObsValue(preset.value);
+    setObsMin(preset.min);
+    setObsMax(preset.max);
+  }
+
+  function applyDocumentType(code: string) {
+    const preset = documentTypePresets.find((item) => item.code === code);
+    if (!preset) {
+      return;
+    }
+
+    setDocTypeCode(preset.code);
+    setDocTypeSystem(preset.system);
+    setDocTypeDisplay(preset.display);
   }
 
   function generateObservationPatientId() {
@@ -180,8 +259,28 @@ export default function PublishPage() {
 
   async function handleObservationSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+
+    if (!obsPatientPseudoId.trim()) nextErrors.obsPatientPseudoId = "Patient pseudonym is required.";
+    if (!obsOrganizationId.trim()) nextErrors.obsOrganizationId = "Organization is required.";
+    if (!obsPurpose.trim()) nextErrors.obsPurpose = "Purpose is required.";
+    if (!obsCode.trim()) nextErrors.obsCode = "Clinical code is required.";
+    if (!obsSystem.trim()) nextErrors.obsSystem = "Coding system is required.";
+    if (!obsDisplay.trim()) nextErrors.obsDisplay = "Clinical display is required.";
+    if (!obsDateTime.trim()) nextErrors.obsDateTime = "Effective date-time is required.";
+    if (!obsValue.trim()) nextErrors.obsValue = "Numeric value is required.";
+    if (obsValue.trim() && !Number.isFinite(Number(obsValue))) nextErrors.obsValue = "Numeric value must be a valid number.";
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      setError("Please correct the form errors.");
+      setResultData(null);
+      return;
+    }
+
     setBusy(true);
     setError("");
+    setFormErrors({});
     setResultData(null);
 
     try {
@@ -207,7 +306,7 @@ export default function PublishPage() {
       const data = await apiPost(path, payload);
       setResultData(data as PublishResult);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(getErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -215,15 +314,30 @@ export default function PublishPage() {
 
   async function handleDocumentSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const nextErrors: Record<string, string> = {};
+
+    if (!docPatientPseudoId.trim()) nextErrors.docPatientPseudoId = "Patient pseudonym is required.";
+    if (!docOrganizationId.trim()) nextErrors.docOrganizationId = "Organization is required.";
+    if (!docPurpose.trim()) nextErrors.docPurpose = "Purpose is required.";
+    if (!docTypeCode.trim()) nextErrors.docTypeCode = "Document type code is required.";
+    if (!docTypeSystem.trim()) nextErrors.docTypeSystem = "Document type system is required.";
+    if (!docTypeDisplay.trim()) nextErrors.docTypeDisplay = "Document type display is required.";
+    if (!docDate.trim()) nextErrors.docDate = "Document date is required.";
+    if (!docFile) nextErrors.docFile = "Please choose a file before publishing.";
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      setError("Please correct the form errors.");
+      setResultData(null);
+      return;
+    }
+
     setBusy(true);
     setError("");
+    setFormErrors({});
     setResultData(null);
 
     try {
-      if (!docFile) {
-        throw new Error("Please choose a file before publishing");
-      }
-
       const formData = new FormData();
       formData.append("patientPseudoId", docPatientPseudoId);
       formData.append("patientGender", docPatientGender);
@@ -236,12 +350,12 @@ export default function PublishPage() {
       formData.append("documentDate", docDate);
       formData.append("description", docDescription);
       formData.append("submitToFhir", docSubmitToFhir);
-      formData.append("file", docFile);
+      formData.append("file", docFile as File);
 
       const data = await apiPostForm("/publish-document", formData);
       setResultData(data as PublishResult);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(getErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -335,12 +449,18 @@ export default function PublishPage() {
               <div className="grid two">
                 <label>
                   Gender
-                  <input value={obsPatientGender} onChange={(event) => setObsPatientGender(event.target.value)} />
+                  <select value={obsPatientGender} onChange={(event) => setObsPatientGender(event.target.value)}>
+                    {genderOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label>
                   Birth date
-                  <input value={obsPatientBirthDate} onChange={(event) => setObsPatientBirthDate(event.target.value)} />
+                  <input type="date" value={obsPatientBirthDate} onChange={(event) => setObsPatientBirthDate(event.target.value)} />
                 </label>
               </div>
 
@@ -352,25 +472,47 @@ export default function PublishPage() {
 
                 <label>
                   Purpose
-                  <input value={obsPurpose} onChange={(event) => setObsPurpose(event.target.value)} required />
+                  <select value={obsPurpose} onChange={(event) => setObsPurpose(event.target.value)} required>
+                    {purposeOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
 
               <div className="grid two">
                 <label>
                   Clinical code
-                  <input value={obsCode} onChange={(event) => setObsCode(event.target.value)} required />
+                  <select
+                    value={obsCode}
+                    onChange={(event) => {
+                      const selectedCode = event.target.value;
+                      setObsCode(selectedCode);
+                      applyClinicalPreset(clinicalPresets.find((item) => item.code === selectedCode)?.label ?? "");
+                    }}
+                    required
+                  >
+                    {clinicalPresets.map((preset) => (
+                      <option key={preset.code} value={preset.code}>
+                        {preset.code} — {preset.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label>
                   Coding system
-                  <input value={obsSystem} onChange={(event) => setObsSystem(event.target.value)} required />
+                  <select value={obsSystem} onChange={(event) => setObsSystem(event.target.value)} required>
+                    <option value={activeObservationPreset.system}>{activeObservationPreset.system}</option>
+                  </select>
                 </label>
               </div>
 
               <label>
                 Clinical display
-                <input value={obsDisplay} onChange={(event) => setObsDisplay(event.target.value)} required />
+                <input value={obsDisplay} readOnly required />
               </label>
 
               <div className="grid two">
@@ -381,19 +523,28 @@ export default function PublishPage() {
 
                 <label>
                   Numeric value
-                  <input value={obsValue} onChange={(event) => setObsValue(event.target.value)} required />
+                  <input
+                    type="number"
+                    min={obsMin}
+                    max={obsMax}
+                    step="any"
+                    value={obsValue}
+                    onChange={(event) => setObsValue(event.target.value)}
+                    required
+                  />
+                  <small className="muted">Allowed range: {obsMin} to {obsMax}</small>
                 </label>
               </div>
 
               <div className="grid two">
                 <label>
                   Unit
-                  <input value={obsUnit} onChange={(event) => setObsUnit(event.target.value)} required />
+                  <input value={obsUnit} readOnly required />
                 </label>
 
                 <label>
                   Unit code
-                  <input value={obsUnitCode} onChange={(event) => setObsUnitCode(event.target.value)} required />
+                  <input value={obsUnitCode} readOnly required />
                 </label>
               </div>
 
@@ -421,6 +572,10 @@ export default function PublishPage() {
               <div className="infoBanner">
                 <strong>Good fit for this form:</strong> oxygen saturation, respiratory rate, temperature, heart rate, weight, and blood glucose. Blood pressure should be added later as a dedicated composite form.
               </div>
+
+              {renderFormErrors(formErrors)}
+
+              {renderFormErrors(formErrors)}
 
               <div className="row">
                 <button type="submit" className="primaryButton" disabled={busy}>
@@ -470,12 +625,18 @@ export default function PublishPage() {
               <div className="grid two">
                 <label>
                   Gender
-                  <input value={docPatientGender} onChange={(event) => setDocPatientGender(event.target.value)} />
+                  <select value={docPatientGender} onChange={(event) => setDocPatientGender(event.target.value)}>
+                    {genderOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label>
                   Birth date
-                  <input value={docPatientBirthDate} onChange={(event) => setDocPatientBirthDate(event.target.value)} />
+                  <input type="date" value={docPatientBirthDate} onChange={(event) => setDocPatientBirthDate(event.target.value)} />
                 </label>
               </div>
 
@@ -487,25 +648,43 @@ export default function PublishPage() {
 
                 <label>
                   Purpose
-                  <input value={docPurpose} onChange={(event) => setDocPurpose(event.target.value)} required />
+                  <select value={docPurpose} onChange={(event) => setDocPurpose(event.target.value)} required>
+                    {purposeOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
 
               <div className="grid two">
                 <label>
-                  Document type code
-                  <input value={docTypeCode} onChange={(event) => setDocTypeCode(event.target.value)} required />
+                  Document type display
+                  <select
+                    value={docTypeCode}
+                    onChange={(event) => applyDocumentType(event.target.value)}
+                    required
+                  >
+                    {documentTypePresets.map((preset) => (
+                      <option key={preset.code} value={preset.code}>
+                        {preset.display}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label>
-                  Document type system
-                  <input value={docTypeSystem} onChange={(event) => setDocTypeSystem(event.target.value)} required />
+                  Document type code
+                  <input value={docTypeCode} readOnly required />
                 </label>
               </div>
 
               <label>
-                Document type display
-                <input value={docTypeDisplay} onChange={(event) => setDocTypeDisplay(event.target.value)} required />
+                Document type system
+                <select value={docTypeSystem} onChange={(event) => setDocTypeSystem(event.target.value)} required>
+                  <option value={activeDocumentPreset.system}>{activeDocumentPreset.system}</option>
+                </select>
               </label>
 
               <div className="grid two">

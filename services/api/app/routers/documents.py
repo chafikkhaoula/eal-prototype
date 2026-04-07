@@ -3,6 +3,7 @@ from app.clients.hapi import submit_transaction_bundle, validate_bundle
 from app.clients.ipfs import add_file_bytes, add_json
 from app.services.bundle_builder import build_publish_document_bundle
 from app.services.publish_evidence import write_bundle_anchor, write_file_anchor
+from app.services.clinical_catalog import validate_document_fields, validate_gender, validate_purpose
 
 router = APIRouter()
 
@@ -49,6 +50,17 @@ async def publish_document(
     submitToFhir: bool = Form(True),
     file: UploadFile = File(...),
 ):
+    try:
+        validate_gender(patientGender)
+        validate_purpose(purpose)
+        validate_document_fields(
+            code=documentTypeCode,
+            system=documentTypeSystem,
+            display=documentTypeDisplay,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     file_bytes = await file.read()
     filename = file.filename or "upload.bin"
     content_type = file.content_type or "application/octet-stream"

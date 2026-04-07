@@ -108,11 +108,11 @@ def run_publish():
                 "patientPseudoId": f"bench-publish-{i:03d}",
                 "patientGender": "female",
                 "patientBirthDate": "1999-01-01",
-                "organizationId": "ORG_BENCH",
+                "organizationId": "org-A",
                 "purpose": "treatment",
                 "observationCode": "29463-7",
                 "observationSystem": "http://loinc.org",
-                "observationDisplay": "Body Weight",
+                "observationDisplay": "Body weight",
                 "effectiveDateTime": "2026-03-23T10:00:00Z",
                 "valueQuantity": {
                     "value": 70 + (i % 5),
@@ -180,10 +180,12 @@ def run_consent():
             patient_id = "bench-consent-001" if scenario == "update_same_patient" else f"bench-consent-{i:03d}"
             payload = {
                 "patientPseudoId": patient_id,
-                "allowedOrgs": ["ORG_A", "ORG_B"] if i % 2 == 0 else ["ORG_A", "ORG_C"],
+                "allowedOrgs": ["org-A", "org-B"] if i % 2 == 0 else ["org-A", "org-C"],
                 "resourceTypes": ["Observation", "DocumentReference"],
-                "purpose": "treatment" if i % 2 == 0 else "research",
+                "purpose": "treatment" if i % 2 == 0 else "emergency",
                 "enabled": True,
+                "validFrom": "2026-04-06T00:00",
+                "validUntil": "2026-12-31T23:59",
             }
 
             resp, dt_ms = timed_post(client, f"{API_BASE}/consent", payload)
@@ -217,10 +219,12 @@ def run_consent():
 def seed_access_policy(client):
     payload = {
         "patientPseudoId": "bench-access-001",
-        "allowedOrgs": ["ORG_X"],
+        "allowedOrgs": ["org-A"],
         "resourceTypes": ["Observation"],
         "purpose": "treatment",
         "enabled": True,
+        "validFrom": "2026-04-06T00:00",
+        "validUntil": "2026-12-31T23:59",
     }
     client.post(f"{API_BASE}/consent", headers=HEADERS, json=payload)
 
@@ -242,14 +246,14 @@ def run_access():
             if scenario == "denied":
                 payload = {
                     "patientPseudoId": "bench-access-001",
-                    "requestOrg": "ORG_Z",
+                    "requestOrg": "org-C",
                     "resourceType": "Observation",
                     "purpose": "treatment",
                 }
             else:
                 payload = {
                     "patientPseudoId": "bench-access-001",
-                    "requestOrg": "ORG_X",
+                    "requestOrg": "org-A",
                     "resourceType": "Observation",
                     "purpose": "treatment",
                 }
@@ -312,11 +316,11 @@ def seed_audit_data(client):
         "patientPseudoId": patient_id,
         "patientGender": "female",
         "patientBirthDate": "1999-01-01",
-        "organizationId": "ORG_BENCH",
+        "organizationId": "org-A",
         "purpose": "treatment",
         "observationCode": "29463-7",
         "observationSystem": "http://loinc.org",
-        "observationDisplay": "Body Weight",
+        "observationDisplay": "Body weight",
         "effectiveDateTime": "2026-03-23T10:00:00Z",
         "valueQuantity": {
             "value": 68,
@@ -330,16 +334,18 @@ def seed_audit_data(client):
 
     consent_payload = {
         "patientPseudoId": patient_id,
-        "allowedOrgs": ["ORG_AUDIT"],
+        "allowedOrgs": ["org-A"],
         "resourceTypes": ["Observation", "DocumentReference"],
         "purpose": "treatment",
         "enabled": True,
+        "validFrom": "2026-04-06T00:00",
+        "validUntil": "2026-12-31T23:59",
     }
     client.post(f"{API_BASE}/consent", headers=HEADERS, json=consent_payload)
 
     access_payload = {
         "patientPseudoId": patient_id,
-        "requestOrg": "ORG_AUDIT",
+        "requestOrg": "org-A",
         "resourceType": "Observation",
         "purpose": "treatment",
     }

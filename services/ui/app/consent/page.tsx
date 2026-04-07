@@ -5,6 +5,18 @@ import { apiPost } from "../../lib/api";
 
 type ConsentResult = Record<string, unknown>;
 
+type PolicyShape = {
+  patientPseudoId?: string;
+  version?: number | string;
+  updatedAt?: string;
+  purpose?: string;
+  enabled?: boolean | string;
+  allowedOrgs?: string[];
+  resourceTypes?: string[];
+  validFrom?: string | null;
+  validUntil?: string | null;
+};
+
 const orgOptions = ["org-A", "org-B", "org-C", "org-Lab", "org-Clinic"];
 const resourceOptions = [
   "Observation",
@@ -15,8 +27,9 @@ const resourceOptions = [
 const purposeOptions = [
   "treatment",
   "emergency",
-  "research",
-  "billing"
+  "care-coordination",
+  "follow-up",
+  "second-opinion"
 ];
 
 function prettyJson(data: unknown) {
@@ -40,6 +53,31 @@ function SummaryRow({
   );
 }
 
+function extractPolicy(resultData: ConsentResult | null): PolicyShape {
+  if (!resultData || typeof resultData !== "object") return {};
+
+  const maybePolicy = (resultData as Record<string, unknown>).policy;
+  if (maybePolicy && typeof maybePolicy === "object") {
+    return maybePolicy as PolicyShape;
+  }
+
+  return resultData as PolicyShape;
+}
+
+function computeDurationDays(start?: string | null, end?: string | null) {
+  if (!start || !end) return "-";
+
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return "-";
+  if (endDate < startDate) return "invalid";
+
+  const diffMs = endDate.getTime() - startDate.getTime();
+  const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  return String(days);
+}
+
 export default function ConsentPage() {
   const [patientPseudoId, setPatientPseudoId] = useState("demo-pat-cons-001");
   const [allowedOrgs, setAllowedOrgs] = useState<string[]>(["org-A", "org-B"]);
@@ -47,38 +85,31 @@ export default function ConsentPage() {
   const [purpose, setPurpose] = useState("treatment");
   const [enabled, setEnabled] = useState("true");
   const [customOrg, setCustomOrg] = useState("");
+  const [validFrom, setValidFrom] = useState("2026-04-06T00:00");
+  const [validUntil, setValidUntil] = useState("2026-12-31T23:59");
 
   const [resultData, setResultData] = useState<ConsentResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const policyData = useMemo(() => extractPolicy(resultData), [resultData]);
+
   const policyVersion = useMemo(() => {
-    if (!resultData || typeof resultData !== "object") {
-      return "";
-    }
-
-    const policy = resultData.policy as Record<string, unknown> | undefined;
-    if (!policy) {
-      return "";
-    }
-
-    const value = policy.version;
-    return value === undefined ? "" : String(value);
-  }, [resultData]);
+    const value = policyData.version;
+    return value === undefined || value === null ? "" : String(value);
+  }, [policyData]);
 
   const updatedAt = useMemo(() => {
-    if (!resultData || typeof resultData !== "object") {
-      return "";
-    }
+    return typeof policyData.updatedAt === "string" ? policyData.updatedAt : "";
+  }, [policyData]);
 
-    const policy = resultData.policy as Record<string, unknown> | undefined;
-    if (!policy) {
-      return "";
-    }
+  const resultValidFrom = useMemo(() => {
+    return typeof policyData.validFrom === "string" ? policyData.validFrom : "";
+  }, [policyData]);
 
-    const value = policy.updatedAt;
-    return typeof value === "string" ? value : "";
-  }, [resultData]);
+  const resultValidUntil = useMemo(() => {
+    return typeof policyData.validUntil === "string" ? policyData.validUntil : "";
+  }, [policyData]);
 
   function toggleItem(list: string[], value: string, setter: (items: string[]) => void) {
     if (list.includes(value)) {
@@ -114,7 +145,9 @@ export default function ConsentPage() {
         allowedOrgs,
         resourceTypes,
         purpose,
-        enabled: enabled === "true"
+        enabled: enabled === "true",
+        validFrom,
+        validUntil
       };
 
       const data = await apiPost("/consent", payload);
@@ -134,7 +167,8 @@ export default function ConsentPage() {
             <span className="heroBadge">EAL Consent Workspace</span>
             <h2>Configure a patient sharing policy</h2>
             <p className="muted">
-              Define which organizations can access which resource types, for what purpose, and whether the policy is active.
+              Define which organizations can access which resource types, for what purpose,
+              and whether the policy is active.
             </p>
           </div>
         </div>
@@ -252,6 +286,26 @@ export default function ConsentPage() {
             </label>
           </div>
 
+          <div className="grid two">
+            <label>
+              Valid from
+              <input
+                type="datetime-local"
+                value={validFrom}
+                onChange={(event) => setValidFrom(event.target.value)}
+              />
+            </label>
+
+            <label>
+              Valid until
+              <input
+                type="datetime-local"
+                value={validUntil}
+                onChange={(event) => setValidUntil(event.target.value)}
+              />
+            </label>
+          </div>
+
           <section className="card">
             <div className="sectionHeader">
               <div>
@@ -266,6 +320,9 @@ export default function ConsentPage() {
               <SummaryRow label="Resource types count" value={resourceTypes.length} />
               <SummaryRow label="Purpose" value={purpose} />
               <SummaryRow label="Enabled" value={enabled} />
+              <SummaryRow label="Valid from" value={validFrom} />
+              <SummaryRow label="Valid until" value={validUntil} />
+              <SummaryRow label="Duration (days)" value={computeDurationDays(validFrom, validUntil)} />
               <SummaryRow label="Selected orgs" value={allowedOrgs.join(", ")} />
               <SummaryRow label="Selected resources" value={resourceTypes.join(", ")} />
             </div>
@@ -296,13 +353,37 @@ export default function ConsentPage() {
             </div>
 
             <div className="summaryGrid">
-              <SummaryRow label="Patient pseudonym" value={patientPseudoId} />
+              <SummaryRow label="Patient pseudonym" value={policyData.patientPseudoId ?? patientPseudoId} />
               <SummaryRow label="Policy version" value={policyVersion} />
               <SummaryRow label="Updated at" value={updatedAt} />
-              <SummaryRow label="Purpose" value={purpose} />
-              <SummaryRow label="Enabled" value={enabled} />
-              <SummaryRow label="Organizations" value={allowedOrgs.join(", ")} />
-              <SummaryRow label="Resource types" value={resourceTypes.join(", ")} />
+              <SummaryRow label="Purpose" value={policyData.purpose ?? purpose} />
+              <SummaryRow
+                label="Enabled"
+                value={
+                  policyData.enabled !== undefined && policyData.enabled !== null
+                    ? String(policyData.enabled)
+                    : enabled
+                }
+              />
+              <SummaryRow label="Valid from" value={resultValidFrom} />
+              <SummaryRow label="Valid until" value={resultValidUntil} />
+              <SummaryRow label="Duration (days)" value={computeDurationDays(resultValidFrom, resultValidUntil)} />
+              <SummaryRow
+                label="Organizations"
+                value={
+                  Array.isArray(policyData.allowedOrgs) && policyData.allowedOrgs.length > 0
+                    ? policyData.allowedOrgs.join(", ")
+                    : allowedOrgs.join(", ")
+                }
+              />
+              <SummaryRow
+                label="Resource types"
+                value={
+                  Array.isArray(policyData.resourceTypes) && policyData.resourceTypes.length > 0
+                    ? policyData.resourceTypes.join(", ")
+                    : resourceTypes.join(", ")
+                }
+              />
             </div>
 
             <div className="actionRow">

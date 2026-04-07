@@ -33,4 +33,13 @@ async def set_consent(payload: ConsentRequest):
         "policy": policy,
         "receipt": receipt,
         "fabricResult": fabric_result,
+        "patientPseudoId": policy.get("patientPseudoId"),
+        "version": policy.get("version"),
+        "updatedAt": policy.get("updatedAt"),
+        "purpose": policy.get("purpose"),
+        "enabled": policy.get("enabled"),
+        "allowedOrgs": policy.get("allowedOrgs"),
+        "resourceTypes": policy.get("resourceTypes"),
+        "validFrom": policy.get("validFrom"),
+        "validUntil": policy.get("validUntil"),
     }

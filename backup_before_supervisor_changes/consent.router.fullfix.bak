@@ -1,0 +1,44 @@
+from fastapi import APIRouter, HTTPException
+
+from app.clients.fabric import create_receipt
+from app.models.consent import ConsentRequest
+from app.services.consent_store import upsert_consent_policy
+from app.services.evidence import normalize_receipt
+
+router = APIRouter()
+
+
+@router.post("/consent")
+async def set_consent(payload: ConsentRequest):
+    if not payload.allowedOrgs:
+        raise HTTPException(status_code=400, detail="allowedOrgs must not be empty")
+
+    if not payload.resourceTypes:
+        raise HTTPException(status_code=400, detail="resourceTypes must not be empty")
+
+    saved = upsert_consent_policy(payload.model_dump())
+
+    receipt = normalize_receipt(
+        patient_pseudo_id=saved["patientPseudoId"],
+        event_type="CONSENT_UPDATE",
+        policy_version=str(saved["version"]),
+        validation_passed=True,
+        resource_type="ConsentPolicy",
+        purpose=saved["purpose"],
+    )
+
+    fabric_result = create_receipt(receipt)
+
+    return {
+        "status": "ok",
+        "patientPseudoId": saved["patientPseudoId"],
+        "version": saved["version"],
+        "updatedAt": saved["updatedAt"],
+        "purpose": saved["purpose"],
+        "enabled": saved["enabled"],
+        "allowedOrgs": saved["allowedOrgs"],
+        "resourceTypes": saved["resourceTypes"],
+        "validFrom": saved.get("validFrom"),
+        "validUntil": saved.get("validUntil"),
+        "fabricReceipt": fabric_result,
+    }

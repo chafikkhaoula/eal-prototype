@@ -3,8 +3,36 @@
 import { useMemo, useState } from "react";
 import { apiGet } from "../../lib/api";
 
+type LinksBlock = {
+  correlationId: string;
+  relatedEventIds: string[];
+  samePolicyEventIds: string[];
+  sameCidEventIds: string[];
+};
+
+type TraceabilityBlock = {
+  receiptId: string;
+  correlationId: string;
+  sourceWorkflow: string;
+  evidenceType: string;
+  actorOrg: string;
+  policyVersion: string;
+  txTimestamp: string;
+  bundleCID?: string;
+  fileCID?: string;
+  cidPresent: boolean;
+  gatewayAvailable: boolean;
+  gatewayUrl?: string | null;
+  validationPassed: boolean;
+  decision?: string;
+  purpose?: string;
+  resourceType?: string;
+  status?: string;
+};
+
 type TimelineItem = {
   id: string;
+  orderIndex: number;
   timestamp: string;
   kind: string;
   eventType: string;
@@ -12,32 +40,34 @@ type TimelineItem = {
   decision: string;
   resourceType: string;
   purpose: string;
-  requestOrg: string;
-  cidType: string | null;
+  actorOrg: string;
   cid: string;
   gatewayUrl: string | null;
   policyVersion: string;
   profileVersion: string;
   validationPassed: boolean;
+  sourceWorkflow: string;
+  status: string;
   details?: Record<string, unknown>;
+  traceability?: TraceabilityBlock;
+  rawReceipt?: Record<string, unknown>;
+  links?: LinksBlock;
+};
+
+type ChainSummary = {
+  eventCount: number;
+  workflowCounts: Record<string, number>;
+  statusCounts: Record<string, number>;
+  eventTypeCounts: Record<string, number>;
+  correlationCount: number;
 };
 
 type AuditResponse = {
   patientPseudoId: string;
   role: string;
   count: number;
+  chainSummary?: ChainSummary;
   timeline: TimelineItem[];
-};
-
-type ViewCidResponse = {
-  cid: string;
-  gatewayUrl: string;
-  size?: number;
-  kind: string;
-  previewText?: string;
-  fullText?: string;
-  summary?: Record<string, unknown>;
-  rawJson?: unknown;
 };
 
 function SummaryRow({
@@ -58,35 +88,12 @@ function SummaryRow({
 }
 
 function badgeStyle(kind: string) {
-  if (kind === "publish") {
-    return {
-      background: "rgba(79,70,229,0.10)",
-      color: "#4f46e5",
-      border: "1px solid rgba(79,70,229,0.18)",
-    };
-  }
-
-  if (kind === "access") {
-    return {
-      background: "rgba(6,182,212,0.10)",
-      color: "#0891b2",
-      border: "1px solid rgba(6,182,212,0.18)",
-    };
-  }
-
-  if (kind === "consent") {
-    return {
-      background: "rgba(16,185,129,0.10)",
-      color: "#047857",
-      border: "1px solid rgba(16,185,129,0.18)",
-    };
-  }
-
-  return {
-    background: "#e5e7eb",
-    color: "#374151",
-    border: "1px solid #d1d5db",
-  };
+  if (kind === "publish") return { background: "#eef2ff", color: "#4338ca", border: "1px solid #c7d2fe" };
+  if (kind === "consent") return { background: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0" };
+  if (kind === "access") return { background: "#ecfeff", color: "#0f766e", border: "1px solid #a5f3fc" };
+  if (kind === "granted") return { background: "#ecfdf5", color: "#047857", border: "1px solid #a7f3d0" };
+  if (kind === "denied") return { background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca" };
+  return { background: "#f3f4f6", color: "#374151", border: "1px solid #d1d5db" };
 }
 
 function DetailCard({
@@ -97,255 +104,62 @@ function DetailCard({
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className="card"
-      style={{
-        padding: "16px",
-        gap: "14px",
-        background: "#fafafa",
-      }}
-    >
+    <section className="card" style={{ padding: 16, gap: 14, background: "#fafafa" }}>
       <h4 style={{ margin: 0 }}>{title}</h4>
       {children}
     </section>
   );
 }
 
-function renderBusinessDetails(details?: Record<string, unknown>) {
-  if (!details) return null;
-
-  const consentData = details["consentData"] as Record<string, unknown> | undefined;
-  const accessData = details["accessData"] as Record<string, unknown> | undefined;
-  const publishData = details["publishData"] as Record<string, unknown> | undefined;
-
-  return (
-    <div style={{ display: "grid", gap: 14 }}>
-      {consentData ? (
-        <DetailCard title="Consent details">
-          <div className="summaryGrid">
-            <SummaryRow label="Purpose" value={consentData["purpose"] as string} />
-            <SummaryRow label="Policy version" value={consentData["policyVersion"] as string} />
-            <SummaryRow
-              label="Resource types"
-              value={
-                Array.isArray(consentData["resourceTypes"])
-                  ? (consentData["resourceTypes"] as unknown[]).join(", ")
-                  : (consentData["resourceTypes"] as string)
-              }
-            />
-          </div>
-        </DetailCard>
-      ) : null}
-
-      {accessData ? (
-        <DetailCard title="Access details">
-          <div className="summaryGrid">
-            <SummaryRow label="Decision" value={accessData["decision"] as string} />
-            <SummaryRow label="Request org" value={accessData["requestOrg"] as string} />
-            <SummaryRow label="Resource type" value={accessData["resourceType"] as string} />
-            <SummaryRow label="Purpose" value={accessData["purpose"] as string} />
-            <SummaryRow label="Policy version" value={accessData["policyVersion"] as string} />
-          </div>
-        </DetailCard>
-      ) : null}
-
-      {publishData ? (
-        <DetailCard title="Publish details">
-          <div className="summaryGrid">
-            <SummaryRow label="Bundle CID" value={publishData["bundleCID"] as string} />
-            <SummaryRow label="File CID" value={publishData["fileCID"] as string} />
-            <SummaryRow label="Resource type" value={publishData["resourceType"] as string} />
-            <SummaryRow label="Purpose" value={publishData["purpose"] as string} />
-          </div>
-
-          {publishData["gatewayUrl"] ? (
-            <div className="actionRow">
-              <a
-                className="actionLink"
-                href={String(publishData["gatewayUrl"])}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open gateway
-              </a>
-            </div>
-          ) : null}
-        </DetailCard>
-      ) : null}
-    </div>
-  );
+function downloadFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
-function renderVisualization(viewResult: ViewCidResponse | null) {
-  if (!viewResult) return null;
-
-  const summary = viewResult.summary as Record<string, unknown> | undefined;
-  const counts = summary?.counts as Record<string, number> | undefined;
-  const resources = summary?.resources as Record<string, unknown>[] | undefined;
-  const resourceTypes = summary?.resourceTypes as string[] | undefined;
-
-  return (
-    <DetailCard title="Data visualization">
-      <div className="summaryGrid">
-        <SummaryRow label="CID" value={viewResult.cid} />
-        <SummaryRow label="Kind" value={viewResult.kind} />
-        <SummaryRow label="Size" value={viewResult.size} />
-      </div>
-
-      {summary?.resourceCount ? (
-        <>
-          <div className="summaryGrid">
-            <SummaryRow label="Resource count" value={summary.resourceCount as number} />
-            <SummaryRow
-              label="Resource types"
-              value={resourceTypes ? resourceTypes.join(", ") : "-"}
-            />
-          </div>
-
-          {counts ? (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-              {Object.entries(counts).map(([key, value]) => (
-                <span
-                  key={key}
-                  className="badge"
-                  style={{
-                    background: "#eef2ff",
-                    color: "#4338ca",
-                    border: "1px solid #c7d2fe",
-                  }}
-                >
-                  {key}: {value}
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          {resources && resources.length > 0 ? (
-            <div style={{ display: "grid", gap: 12 }}>
-              {resources.map((resource, index) => (
-                <div
-                  key={index}
-                  style={{
-                    border: "1px solid #e5e7eb",
-                    borderRadius: 14,
-                    padding: 14,
-                    background: "#fff",
-                  }}
-                >
-                  <h5 style={{ margin: "0 0 10px 0" }}>
-                    {String(resource.resourceType ?? "Resource")}
-                  </h5>
-
-                  <div className="summaryGrid">
-                    {Object.entries(resource)
-                      .filter(([key]) => key !== "resourceType")
-                      .map(([key, value]) => (
-                        <SummaryRow
-                          key={key}
-                          label={key}
-                          value={value === null || value === undefined ? "-" : String(value)}
-                        />
-                      ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {!summary?.resourceCount && viewResult.kind === "text" && viewResult.fullText ? (
-        <div
-          style={{
-            border: "1px solid #e5e7eb",
-            borderRadius: 14,
-            padding: 14,
-            background: "#fff",
-            whiteSpace: "pre-wrap",
-            lineHeight: 1.6,
-          }}
-        >
-          {viewResult.fullText}
-        </div>
-      ) : null}
-
-      {!summary?.resourceCount && viewResult.kind === "json" && summary ? (
-        <div className="summaryGrid">
-          {Object.entries(summary).map(([key, value]) => (
-            <SummaryRow
-              key={key}
-              label={key}
-              value={Array.isArray(value) ? value.join(", ") : String(value)}
-            />
-          ))}
-        </div>
-      ) : null}
-
-      {viewResult.kind === "binary" ? (
-        <div className="infoBanner">
-          This CID points to binary content. Open it through the gateway if authorized.
-        </div>
-      ) : null}
-
-      {viewResult.gatewayUrl ? (
-        <div className="actionRow">
-          <a
-            className="actionLink"
-            href={viewResult.gatewayUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open content
-          </a>
-        </div>
-      ) : null}
-    </DetailCard>
-  );
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 export default function AuditPage() {
   const [patientPseudoId, setPatientPseudoId] = useState("bench-audit-001");
   const [kindFilter, setKindFilter] = useState("all");
-  const [eventFilter, setEventFilter] = useState("all");
+  const [decisionFilter, setDecisionFilter] = useState("all");
 
   const [data, setData] = useState<AuditResponse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
   const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
-  const [verifyResult, setVerifyResult] = useState<Record<string, unknown> | null>(null);
-  const [viewResult, setViewResult] = useState<ViewCidResponse | null>(null);
-  const [cidBusy, setCidBusy] = useState(false);
-  const [cidError, setCidError] = useState("");
 
   const filteredTimeline = useMemo(() => {
-    if (!data) {
-      return [];
-    }
+    if (!data) return [];
 
     return data.timeline.filter((item) => {
       const kindOk = kindFilter === "all" || item.kind === kindFilter;
-      const eventOk = eventFilter === "all" || item.eventType === eventFilter;
-      return kindOk && eventOk;
+      const decisionOk = decisionFilter === "all" || item.decision === decisionFilter;
+      return kindOk && decisionOk;
     });
-  }, [data, kindFilter, eventFilter]);
+  }, [data, kindFilter, decisionFilter]);
 
-  const eventOptions = useMemo(() => {
-    if (!data) {
-      return [];
-    }
-
-    return Array.from(new Set(data.timeline.map((item) => item.eventType))).sort();
+  const decisionOptions = useMemo(() => {
+    if (!data) return [];
+    return Array.from(new Set(data.timeline.map((item) => item.decision).filter(Boolean))).sort();
   }, [data]);
 
   async function handleLoad(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    setVerifyResult(null);
-    setViewResult(null);
     setSelectedItem(null);
-    setCidError("");
 
     try {
       const response = await apiGet(`/audit/${encodeURIComponent(patientPseudoId)}`);
@@ -360,34 +174,92 @@ export default function AuditPage() {
     }
   }
 
-  async function handleVerifyCid(cid: string) {
-    setCidBusy(true);
-    setCidError("");
-    setVerifyResult(null);
-
-    try {
-      const result = await apiGet(`/verify-cid/${encodeURIComponent(cid)}`);
-      setVerifyResult(result as Record<string, unknown>);
-    } catch (err) {
-      setCidError(err instanceof Error ? err.message : "CID verification failed");
-    } finally {
-      setCidBusy(false);
-    }
+  function exportJson() {
+    if (!data) return;
+    downloadFile(
+      `audit_${data.patientPseudoId}.json`,
+      JSON.stringify(data, null, 2),
+      "application/json"
+    );
   }
 
-  async function handleViewCid(cid: string) {
-    setCidBusy(true);
-    setCidError("");
-    setViewResult(null);
+  function exportHtmlReport() {
+    if (!data) return;
 
-    try {
-      const result = await apiGet(`/view-cid/${encodeURIComponent(cid)}`);
-      setViewResult(result as ViewCidResponse);
-    } catch (err) {
-      setCidError(err instanceof Error ? err.message : "CID viewing failed");
-    } finally {
-      setCidBusy(false);
-    }
+    const rows = filteredTimeline
+      .map(
+        (item) => `
+<tr>
+  <td>${escapeHtml(item.timestamp)}</td>
+  <td>${escapeHtml(item.eventType)}</td>
+  <td>${escapeHtml(item.sourceWorkflow)}</td>
+  <td>${escapeHtml(item.actorOrg)}</td>
+  <td>${escapeHtml(item.decision || "-")}</td>
+  <td>${escapeHtml(item.policyVersion || "-")}</td>
+  <td>${escapeHtml(item.traceability?.correlationId || "-")}</td>
+</tr>`
+      )
+      .join("");
+
+    const html = `
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Audit Traceability Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; color: #111827; }
+    h1,h2 { margin-bottom: 8px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; }
+    .metric { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; background: #f8fafc; }
+    .label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+    .value { font-size: 18px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; }
+    th { background: #f8fafc; }
+  </style>
+</head>
+<body>
+  <h1>EAL Audit Traceability Report</h1>
+  <p>Patient pseudonym: <strong>${escapeHtml(data.patientPseudoId)}</strong></p>
+
+  <div class="card">
+    <h2>Chain summary</h2>
+    <div class="grid">
+      <div class="metric"><div class="label">Event count</div><div class="value">${data.chainSummary?.eventCount ?? 0}</div></div>
+      <div class="metric"><div class="label">Correlation groups</div><div class="value">${data.chainSummary?.correlationCount ?? 0}</div></div>
+      <div class="metric"><div class="label">Role</div><div class="value">${escapeHtml(data.role)}</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Timeline</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Event type</th>
+          <th>Source workflow</th>
+          <th>Actor org</th>
+          <th>Decision</th>
+          <th>Policy version</th>
+          <th>Correlation ID</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows || '<tr><td colspan="7">No events</td></tr>'}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>`.trim();
+
+    downloadFile(
+      `audit_traceability_report_${data.patientPseudoId}.html`,
+      html,
+      "text/html;charset=utf-8"
+    );
   }
 
   return (
@@ -396,24 +268,15 @@ export default function AuditPage() {
         <div className="heroContent">
           <div>
             <span className="heroBadge">EAL Audit Workspace</span>
-            <h2>Inspect the accountability timeline</h2>
+            <h2>Traceable audit timeline</h2>
             <p className="muted">
-              Review workflow evidence, analyze decisions, and visualize published data in a clean audit view.
+              Navigate events, inspect traceability links, and export a structured audit report.
             </p>
           </div>
         </div>
       </section>
 
       <section className="card">
-        <div className="sectionHeader">
-          <div>
-            <h3>Load patient audit</h3>
-            <p className="muted">
-              Enter a patient pseudonym and inspect the full accountability timeline.
-            </p>
-          </div>
-        </div>
-
         <form className="grid" onSubmit={handleLoad}>
           <div className="grid two">
             <label>
@@ -426,32 +289,38 @@ export default function AuditPage() {
             </label>
 
             <label>
-              Event type
-              <select value={eventFilter} onChange={(event) => setEventFilter(event.target.value)}>
+              Kind
+              <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
                 <option value="all">all</option>
-                {eventOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
+                <option value="publish">publish</option>
+                <option value="access">access</option>
+                <option value="consent">consent</option>
               </select>
             </label>
           </div>
 
           <div className="grid two">
             <label>
-              Kind
-              <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
+              Decision
+              <select value={decisionFilter} onChange={(event) => setDecisionFilter(event.target.value)}>
                 <option value="all">all</option>
-                <option value="consent">consent</option>
-                <option value="access">access</option>
-                <option value="publish">publish</option>
+                {decisionOptions.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
               </select>
             </label>
 
-            <div className="row" style={{ alignItems: "end" }}>
+            <div className="actionRow" style={{ alignItems: "end" }}>
               <button type="submit" className="primaryButton" disabled={busy}>
-                {busy ? "Loading audit..." : "Load audit timeline"}
+                {busy ? "Loading..." : "Load audit"}
+              </button>
+
+              <button type="button" className="secondaryButton" onClick={exportJson} disabled={!data}>
+                Export JSON
+              </button>
+
+              <button type="button" className="secondaryButton" onClick={exportHtmlReport} disabled={!data}>
+                Export HTML report
               </button>
             </div>
           </div>
@@ -464,64 +333,51 @@ export default function AuditPage() {
         </section>
       ) : null}
 
+      {data?.chainSummary ? (
+        <section className="card">
+          <h3>Chain summary</h3>
+          <div className="summaryGrid">
+            <SummaryRow label="Event count" value={data.chainSummary.eventCount} />
+            <SummaryRow label="Correlation groups" value={data.chainSummary.correlationCount} />
+            <SummaryRow label="Role" value={data.role} />
+            <SummaryRow label="Workflow counts" value={JSON.stringify(data.chainSummary.workflowCounts)} />
+            <SummaryRow label="Status counts" value={JSON.stringify(data.chainSummary.statusCounts)} />
+            <SummaryRow label="Event type counts" value={JSON.stringify(data.chainSummary.eventTypeCounts)} />
+          </div>
+        </section>
+      ) : null}
+
       {data ? (
-        <section
-          style={{
-            display: "grid",
-            gridTemplateColumns: "0.95fr 1.15fr",
-            gap: 20,
-            alignItems: "start",
-          }}
-        >
+        <section style={{ display: "grid", gridTemplateColumns: "0.95fr 1.15fr", gap: 20, alignItems: "start" }}>
           <section className="card">
             <div className="sectionHeader">
               <div>
                 <h3>Timeline</h3>
-                <p className="muted">
-                  Events are displayed in chronological order from the audit history.
-                </p>
+                <p className="muted">Events reconstructed from the accountability ledger.</p>
               </div>
             </div>
 
             {filteredTimeline.length === 0 ? (
-              <div className="infoBanner">No timeline items match the selected filters.</div>
+              <div className="infoBanner">No events match the selected filters.</div>
             ) : (
               <div className="timeline">
                 {filteredTimeline.map((item) => (
                   <article
-                    className={`timelineItem selectable ${selectedItem?.id === item.id ? "selected" : ""}`}
                     key={item.id}
-                    onClick={() => {
-                      setSelectedItem(item);
-                      setVerifyResult(null);
-                      setViewResult(null);
-                      setCidError("");
-                    }}
+                    className={`timelineItem selectable ${selectedItem?.id === item.id ? "selected" : ""}`}
+                    onClick={() => setSelectedItem(item)}
                     style={{
                       cursor: "pointer",
-                      border:
-                        selectedItem?.id === item.id
-                          ? "1px solid #4f46e5"
-                          : undefined,
-                      boxShadow:
-                        selectedItem?.id === item.id
-                          ? "0 0 0 3px rgba(79,70,229,0.08)"
-                          : undefined,
+                      border: selectedItem?.id === item.id ? "1px solid #4f46e5" : undefined,
+                      boxShadow: selectedItem?.id === item.id ? "0 0 0 3px rgba(79,70,229,0.08)" : undefined,
                     }}
                   >
                     <div className="row">
-                      <span className="badge" style={badgeStyle(item.kind)}>
-                        {item.kind}
-                      </span>
-
-                      <span className="badge" style={badgeStyle(item.kind)}>
-                        {item.eventType}
-                      </span>
-
-                      {item.cidType ? (
-                        <span className="badge" style={badgeStyle("publish")}>
-                          {item.cidType}
-                        </span>
+                      <span className="badge" style={badgeStyle(item.kind)}>{item.kind}</span>
+                      <span className="badge" style={badgeStyle(item.status)}>{item.status}</span>
+                      <span className="badge" style={badgeStyle("other")}>{item.sourceWorkflow}</span>
+                      {item.policyVersion ? (
+                        <span className="badge" style={badgeStyle("other")}>policy v{item.policyVersion}</span>
                       ) : null}
                     </div>
 
@@ -529,9 +385,10 @@ export default function AuditPage() {
                     <p className="muted">{item.timestamp}</p>
 
                     <div className="summaryGrid">
+                      <SummaryRow label="Actor org" value={item.actorOrg} />
                       <SummaryRow label="Decision" value={item.decision} />
-                      <SummaryRow label="Resource type" value={item.resourceType} />
                       <SummaryRow label="Purpose" value={item.purpose} />
+                      <SummaryRow label="Correlation ID" value={item.traceability?.correlationId} />
                     </div>
                   </article>
                 ))}
@@ -543,84 +400,61 @@ export default function AuditPage() {
             <div className="sectionHeader">
               <div>
                 <h3>Selected event</h3>
-                <p className="muted">
-                  Inspect the selected event in a clean card-based layout.
-                </p>
+                <p className="muted">Inspect the selected event and its traceability chain.</p>
               </div>
             </div>
 
             {selectedItem ? (
               <>
-                <div className="summaryGrid">
-                  <SummaryRow label="Patient pseudonym" value={data.patientPseudoId} />
-                  <SummaryRow label="Role" value={data.role} />
-                  <SummaryRow label="Event type" value={selectedItem.eventType} />
-                  <SummaryRow label="Timestamp" value={selectedItem.timestamp} />
-                  <SummaryRow label="Kind" value={selectedItem.kind} />
-                  <SummaryRow label="Decision" value={selectedItem.decision} />
-                  <SummaryRow label="Request org" value={selectedItem.requestOrg} />
-                  <SummaryRow label="Resource type" value={selectedItem.resourceType} />
-                  <SummaryRow label="Purpose" value={selectedItem.purpose} />
-                  <SummaryRow label="Policy version" value={selectedItem.policyVersion} />
-                  <SummaryRow label="Profile version" value={selectedItem.profileVersion} />
-                  <SummaryRow label="Validation passed" value={String(selectedItem.validationPassed)} />
-                  <SummaryRow label="CID" value={selectedItem.cid} />
-                </div>
-
-                {renderBusinessDetails(selectedItem.details)}
-
-                {selectedItem.cid && selectedItem.cid !== "[REDACTED]" ? (
-                  <div className="actionRow">
-                    <button
-                      type="button"
-                      className="primaryButton"
-                      onClick={() => handleVerifyCid(selectedItem.cid)}
-                      disabled={cidBusy}
-                    >
-                      {cidBusy ? "Checking..." : "Verify CID"}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="secondaryButton"
-                      onClick={() => handleViewCid(selectedItem.cid)}
-                      disabled={cidBusy}
-                    >
-                      {cidBusy ? "Loading..." : "View data"}
-                    </button>
-
-                    {selectedItem.gatewayUrl ? (
-                      <a
-                        className="actionLink"
-                        href={selectedItem.gatewayUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Open via IPFS gateway
-                      </a>
-                    ) : null}
+                <DetailCard title="Event details">
+                  <div className="summaryGrid">
+                    <SummaryRow label="Patient pseudonym" value={data.patientPseudoId} />
+                    <SummaryRow label="Event type" value={selectedItem.eventType} />
+                    <SummaryRow label="Timestamp" value={selectedItem.timestamp} />
+                    <SummaryRow label="Source workflow" value={selectedItem.sourceWorkflow} />
+                    <SummaryRow label="Decision" value={selectedItem.decision} />
+                    <SummaryRow label="Purpose" value={selectedItem.purpose} />
+                    <SummaryRow label="Actor org" value={selectedItem.actorOrg} />
+                    <SummaryRow label="Policy version" value={selectedItem.policyVersion} />
+                    <SummaryRow label="Validation passed" value={String(selectedItem.validationPassed)} />
+                    <SummaryRow label="CID" value={selectedItem.cid} />
                   </div>
-                ) : (
-                  <div className="infoBanner">No CID attached to this event.</div>
-                )}
+                </DetailCard>
 
-                {cidError ? (
-                  <section className="card errorCard">
-                    <div className="error">{cidError}</div>
-                  </section>
-                ) : null}
-
-                {verifyResult ? (
-                  <DetailCard title="CID verification">
+                {selectedItem.traceability ? (
+                  <DetailCard title="Traceability chain">
                     <div className="summaryGrid">
-                      {Object.entries(verifyResult).map(([key, value]) => (
-                        <SummaryRow key={key} label={key} value={String(value)} />
-                      ))}
+                      <SummaryRow label="Receipt ID" value={selectedItem.traceability.receiptId} />
+                      <SummaryRow label="Correlation ID" value={selectedItem.traceability.correlationId} />
+                      <SummaryRow label="Evidence type" value={selectedItem.traceability.evidenceType} />
+                      <SummaryRow label="Ledger timestamp" value={selectedItem.traceability.txTimestamp} />
+                      <SummaryRow label="CID present" value={String(selectedItem.traceability.cidPresent)} />
+                      <SummaryRow label="Gateway available" value={String(selectedItem.traceability.gatewayAvailable)} />
                     </div>
                   </DetailCard>
                 ) : null}
 
-                {renderVisualization(viewResult)}
+                {selectedItem.links ? (
+                  <DetailCard title="Related events">
+                    <div className="summaryGrid">
+                      <SummaryRow label="Related events" value={selectedItem.links.relatedEventIds.join(", ")} />
+                      <SummaryRow label="Same policy events" value={selectedItem.links.samePolicyEventIds.join(", ")} />
+                      <SummaryRow label="Same CID events" value={selectedItem.links.sameCidEventIds.join(", ")} />
+                    </div>
+                  </DetailCard>
+                ) : null}
+
+                {selectedItem.gatewayUrl ? (
+                  <div className="actionRow">
+                    <a className="actionLink" href={selectedItem.gatewayUrl} target="_blank" rel="noreferrer">
+                      Open via IPFS gateway
+                    </a>
+                  </div>
+                ) : null}
+
+                <DetailCard title="Raw receipt">
+                  <pre>{JSON.stringify(selectedItem.rawReceipt, null, 2)}</pre>
+                </DetailCard>
               </>
             ) : (
               <div className="infoBanner">Select an event from the timeline.</div>

@@ -1,3 +1,4 @@
+from collections import defaultdict
 from fastapi import APIRouter, Request
 from app.clients.fabric import get_patient_timeline
 from app.clients.ipfs import gateway_url_for_cid
@@ -11,27 +12,79 @@ def can_view_full(role: str) -> bool:
     return role in FULL_VIEW_ROLES
 
 
-def redact_receipt(receipt: dict, role: str) -> dict:
-    if can_view_full(role):
-        return receipt
+def source_workflow_for_event(event_type: str) -> str:
+    if event_type in {"CID_ANCHOR", "FILE_CID_ANCHOR"}:
+        return "publish"
+    if event_type == "CONSENT_UPDATE":
+        return "consent"
+    if event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}:
+        return "access"
+    return "other"
 
-    redacted = dict(receipt)
-    if redacted.get("bundleCID"):
-        redacted["bundleCID"] = "[REDACTED]"
-    if redacted.get("fileCID"):
-        redacted["fileCID"] = "[REDACTED]"
-    if redacted.get("requestOrg"):
-        redacted["requestOrg"] = "[REDACTED]"
-    return redacted
+
+def event_status(receipt: dict) -> str:
+    event_type = receipt.get("eventType", "")
+    if event_type == "ACCESS_GRANTED":
+        return "granted"
+    if event_type == "ACCESS_DENIED":
+        return "denied"
+    if receipt.get("validationPassed") is True:
+        return "validated"
+    return "recorded"
+
+
+def redact_value(value: str, full: bool) -> str:
+    if not value:
+        return ""
+    return value if full else "[REDACTED]"
+
+
+def build_correlation_id(receipt: dict) -> str:
+    patient = receipt.get("patientPseudoId", "")
+    policy = str(receipt.get("policyVersion", ""))
+    purpose = receipt.get("purpose", "")
+    resource = receipt.get("resourceType", "")
+    event_type = receipt.get("eventType", "")
+    ts = receipt.get("txTimestamp", "")
+    day = ts[:10] if ts else "unknown-date"
+    return f"{patient}|{policy}|{purpose}|{resource}|{day}|{source_workflow_for_event(event_type)}"
+
+
+def build_traceability(receipt: dict, role: str) -> dict:
+    full = can_view_full(role)
+    event_type = receipt.get("eventType", "")
+    actor_org = receipt.get("organizationId") or receipt.get("requestOrg", "")
+    bundle_cid = receipt.get("bundleCID", "")
+    file_cid = receipt.get("fileCID", "")
+    effective_cid = bundle_cid or file_cid
+    gateway_url = gateway_url_for_cid(effective_cid) if full and effective_cid else None
+
+    return {
+        "receiptId": receipt.get("id", ""),
+        "correlationId": build_correlation_id(receipt),
+        "sourceWorkflow": source_workflow_for_event(event_type),
+        "evidenceType": event_type,
+        "actorOrg": redact_value(actor_org, full),
+        "policyVersion": receipt.get("policyVersion", ""),
+        "txTimestamp": receipt.get("txTimestamp", ""),
+        "bundleCID": redact_value(bundle_cid, full),
+        "fileCID": redact_value(file_cid, full),
+        "cidPresent": bool(effective_cid),
+        "gatewayAvailable": bool(gateway_url),
+        "gatewayUrl": gateway_url,
+        "validationPassed": receipt.get("validationPassed", False),
+        "decision": receipt.get("decision", ""),
+        "purpose": receipt.get("purpose", ""),
+        "resourceType": receipt.get("resourceType", ""),
+        "status": event_status(receipt),
+    }
 
 
 def build_details(receipt: dict, role: str) -> dict:
-    event_type = receipt.get("eventType", "")
     full = can_view_full(role)
-
-    details = {
+    return {
         "patientPseudoId": receipt.get("patientPseudoId"),
-        "eventType": event_type,
+        "eventType": receipt.get("eventType", ""),
         "decision": receipt.get("decision", ""),
         "resourceType": receipt.get("resourceType", ""),
         "purpose": receipt.get("purpose", ""),
@@ -39,100 +92,116 @@ def build_details(receipt: dict, role: str) -> dict:
         "profileVersion": receipt.get("profileVersion", ""),
         "validationPassed": receipt.get("validationPassed", False),
         "txTimestamp": receipt.get("txTimestamp", ""),
+        "requestOrg": redact_value(receipt.get("requestOrg", ""), full),
+        "organizationId": redact_value(receipt.get("organizationId", ""), full),
+        "bundleCID": redact_value(receipt.get("bundleCID", ""), full),
+        "fileCID": redact_value(receipt.get("fileCID", ""), full),
     }
 
-    if event_type == "CONSENT_UPDATE":
-        details["consentData"] = {
-            "resourceTypes": receipt.get("resourceType", ""),
-            "purpose": receipt.get("purpose", ""),
-            "policyVersion": receipt.get("policyVersion", ""),
-        }
 
-    elif event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}:
-        details["accessData"] = {
-            "decision": receipt.get("decision", ""),
-            "requestOrg": receipt.get("requestOrg", "") if full else "[REDACTED]",
-            "resourceType": receipt.get("resourceType", ""),
-            "purpose": receipt.get("purpose", ""),
-            "policyVersion": receipt.get("policyVersion", ""),
-        }
-
-    elif event_type == "CID_ANCHOR":
-        bundle_cid = receipt.get("bundleCID", "")
-        details["publishData"] = {
-            "bundleCID": bundle_cid if full else "[REDACTED]",
-            "resourceType": receipt.get("resourceType", ""),
-            "purpose": receipt.get("purpose", ""),
-            "gatewayUrl": gateway_url_for_cid(bundle_cid) if full and bundle_cid else None,
-        }
-
-    elif event_type == "FILE_CID_ANCHOR":
-        file_cid = receipt.get("fileCID", "")
-        details["publishData"] = {
-            "fileCID": file_cid if full else "[REDACTED]",
-            "resourceType": receipt.get("resourceType", ""),
-            "purpose": receipt.get("purpose", ""),
-            "gatewayUrl": gateway_url_for_cid(file_cid) if full and file_cid else None,
-        }
-
-    return details
+def redact_receipt(receipt: dict, role: str) -> dict:
+    full = can_view_full(role)
+    redacted = dict(receipt)
+    if not full:
+        for key in ("bundleCID", "fileCID", "requestOrg", "organizationId"):
+            if redacted.get(key):
+                redacted[key] = "[REDACTED]"
+    return redacted
 
 
-def timeline_item(receipt: dict, role: str) -> dict:
+def timeline_item(receipt: dict, role: str, order_index: int) -> dict:
     event_type = receipt.get("eventType", "")
-    cid = ""
-    cid_type = None
-    kind = "other"
-    summary = event_type
-
-    if event_type == "CONSENT_UPDATE":
-        kind = "consent"
-        summary = "Consent policy updated"
-    elif event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}:
-        kind = "access"
-        summary = f"Access {receipt.get('decision', '').lower()}"
-    elif event_type == "CID_ANCHOR":
-        kind = "publish"
-        cid_type = "bundle"
-        cid = receipt.get("bundleCID", "")
-        summary = "Bundle CID anchored"
-    elif event_type == "FILE_CID_ANCHOR":
-        kind = "publish"
-        cid_type = "file"
-        cid = receipt.get("fileCID", "")
-        summary = "File CID anchored"
-
+    kind = source_workflow_for_event(event_type)
     full = can_view_full(role)
 
-    if not full and cid:
-        cid_value = "[REDACTED]"
-        gateway_url = None
-    else:
-        cid_value = cid
-        gateway_url = gateway_url_for_cid(cid) if cid else None
+    cid = receipt.get("bundleCID", "") or receipt.get("fileCID", "")
+    gateway_url = gateway_url_for_cid(cid) if full and cid else None
+    actor_org = receipt.get("organizationId") or receipt.get("requestOrg", "")
 
-    request_org = receipt.get("requestOrg", "")
-    if not full and request_org:
-        request_org = "[REDACTED]"
+    summary = event_type
+    if event_type == "CONSENT_UPDATE":
+        summary = "Consent policy updated"
+    elif event_type == "ACCESS_GRANTED":
+        summary = "Access granted"
+    elif event_type == "ACCESS_DENIED":
+        summary = "Access denied"
+    elif event_type == "CID_ANCHOR":
+        summary = "Bundle CID anchored"
+    elif event_type == "FILE_CID_ANCHOR":
+        summary = "File CID anchored"
 
     return {
-        "id": receipt.get("id"),
-        "timestamp": receipt.get("txTimestamp"),
+        "id": receipt.get("id", f"event-{order_index}"),
+        "orderIndex": order_index,
+        "timestamp": receipt.get("txTimestamp", ""),
         "kind": kind,
         "eventType": event_type,
         "summary": summary,
         "decision": receipt.get("decision", ""),
         "resourceType": receipt.get("resourceType", ""),
         "purpose": receipt.get("purpose", ""),
-        "requestOrg": request_org,
-        "cidType": cid_type,
-        "cid": cid_value,
+        "actorOrg": redact_value(actor_org, full),
+        "cid": redact_value(cid, full),
         "gatewayUrl": gateway_url,
         "policyVersion": receipt.get("policyVersion", ""),
         "profileVersion": receipt.get("profileVersion", ""),
         "validationPassed": receipt.get("validationPassed", False),
+        "sourceWorkflow": source_workflow_for_event(event_type),
+        "status": event_status(receipt),
+        "traceability": build_traceability(receipt, role),
         "details": build_details(receipt, role),
         "rawReceipt": redact_receipt(receipt, role),
+    }
+
+
+def enrich_links(timeline: list[dict]) -> list[dict]:
+    by_correlation = defaultdict(list)
+    by_policy = defaultdict(list)
+    by_cid = defaultdict(list)
+
+    for item in timeline:
+        corr = item["traceability"]["correlationId"]
+        by_correlation[corr].append(item["id"])
+
+        policy = item.get("policyVersion", "")
+        if policy:
+            by_policy[policy].append(item["id"])
+
+        cid = item["traceability"].get("bundleCID") or item["traceability"].get("fileCID") or item.get("cid")
+        if cid and cid != "[REDACTED]":
+            by_cid[cid].append(item["id"])
+
+    for item in timeline:
+        corr = item["traceability"]["correlationId"]
+        policy = item.get("policyVersion", "")
+        cid = item["traceability"].get("bundleCID") or item["traceability"].get("fileCID") or item.get("cid")
+
+        item["links"] = {
+            "correlationId": corr,
+            "relatedEventIds": [x for x in by_correlation[corr] if x != item["id"]],
+            "samePolicyEventIds": [x for x in by_policy.get(policy, []) if x != item["id"]],
+            "sameCidEventIds": [x for x in by_cid.get(cid, []) if x != item["id"]] if cid else [],
+        }
+
+    return timeline
+
+
+def build_chain_summary(timeline: list[dict]) -> dict:
+    counts_by_workflow = defaultdict(int)
+    counts_by_status = defaultdict(int)
+    counts_by_event_type = defaultdict(int)
+
+    for item in timeline:
+        counts_by_workflow[item["sourceWorkflow"]] += 1
+        counts_by_status[item["status"]] += 1
+        counts_by_event_type[item["eventType"]] += 1
+
+    return {
+        "eventCount": len(timeline),
+        "workflowCounts": dict(counts_by_workflow),
+        "statusCounts": dict(counts_by_status),
+        "eventTypeCounts": dict(counts_by_event_type),
+        "correlationCount": len(set(item["traceability"]["correlationId"] for item in timeline)),
     }
 
 
@@ -140,13 +209,18 @@ def timeline_item(receipt: dict, role: str) -> dict:
 async def audit(patientPseudoId: str, request: Request):
     payload = getattr(request.state, "user", {}) or {}
     role = payload.get("role", "user")
+
     receipts = get_patient_timeline(patientPseudoId)
     receipts = sorted(receipts, key=lambda x: x.get("txTimestamp", ""))
+
+    timeline = [timeline_item(r, role, idx + 1) for idx, r in enumerate(receipts)]
+    timeline = enrich_links(timeline)
 
     return {
         "patientPseudoId": patientPseudoId,
         "role": role,
         "count": len(receipts),
+        "chainSummary": build_chain_summary(timeline),
+        "timeline": timeline,
         "receipts": [redact_receipt(r, role) for r in receipts],
-        "timeline": [timeline_item(r, role) for r in receipts],
     }

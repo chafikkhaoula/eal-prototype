@@ -5,10 +5,8 @@ from typing import Any
 from app.core.config import settings
 
 
-ORG1_TLS_CERT = f"{settings.FABRIC_CRYPTO_BASE}/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt"
-ORG2_TLS_CERT = f"{settings.FABRIC_CRYPTO_BASE}/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt"
-ORG1_ADMIN_MSP = f"{settings.FABRIC_CRYPTO_BASE}/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp"
-ORDERER_CA = f"{settings.FABRIC_CRYPTO_BASE}/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem"
+def _split_csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
 
 
 def _peer_env() -> dict[str, str]:
@@ -17,8 +15,8 @@ def _peer_env() -> dict[str, str]:
     env["FABRIC_CFG_PATH"] = settings.FABRIC_CFG_PATH
     env["CORE_PEER_TLS_ENABLED"] = "true" if settings.FABRIC_TLS_ENABLED else "false"
     env["CORE_PEER_LOCALMSPID"] = settings.FABRIC_MSP_ID
-    env["CORE_PEER_TLS_ROOTCERT_FILE"] = ORG1_TLS_CERT
-    env["CORE_PEER_MSPCONFIGPATH"] = ORG1_ADMIN_MSP
+    env["CORE_PEER_TLS_ROOTCERT_FILE"] = settings.FABRIC_PEER_TLS_ROOTCERT_FILE
+    env["CORE_PEER_MSPCONFIGPATH"] = settings.FABRIC_ADMIN_MSP
     env["CORE_PEER_ADDRESS"] = settings.FABRIC_PEER_ADDRESS
     return env
 
@@ -34,6 +32,20 @@ def _run_peer_command(args: list[str], timeout: int = 120) -> str:
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "peer command failed")
     return result.stdout.strip()
+
+
+def _invoke_peer_args() -> list[str]:
+    peer_addresses = _split_csv(settings.FABRIC_ENDORSING_PEERS)
+    tls_certs = _split_csv(settings.FABRIC_ENDORSING_TLS_CERTS)
+
+    if len(peer_addresses) != len(tls_certs):
+        raise RuntimeError("FABRIC_ENDORSING_PEERS and FABRIC_ENDORSING_TLS_CERTS must have the same number of entries")
+
+    args: list[str] = []
+    for address, cert in zip(peer_addresses, tls_certs):
+        args.extend(["--peerAddresses", address, "--tlsRootCertFiles", cert])
+
+    return args
 
 
 def create_receipt(receipt: dict[str, Any]) -> str:
@@ -64,13 +76,10 @@ def create_receipt(receipt: dict[str, Any]) -> str:
         "-o", settings.FABRIC_ORDERER_ADDRESS,
         "--ordererTLSHostnameOverride", settings.FABRIC_ORDERER_TLS_HOSTNAME,
         "--tls",
-        "--cafile", ORDERER_CA,
+        "--cafile", settings.FABRIC_ORDERER_CA,
         "-C", settings.FABRIC_CHANNEL,
         "-n", settings.FABRIC_CHAINCODE,
-        "--peerAddresses", "peer0.org1.example.com:7051",
-        "--tlsRootCertFiles", ORG1_TLS_CERT,
-        "--peerAddresses", "peer0.org2.example.com:9051",
-        "--tlsRootCertFiles", ORG2_TLS_CERT,
+        *_invoke_peer_args(),
         "--waitForEvent",
         "--waitForEventTimeout", "30s",
         "-c", ctor,

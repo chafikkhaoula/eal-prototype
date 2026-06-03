@@ -14,10 +14,18 @@ class Settings(BaseSettings):
     FABRIC_CHAINCODE: str = "receipts"
     FABRIC_CFG_PATH: str = "/fabric/config"
     FABRIC_TLS_ENABLED: bool = True
+
     FABRIC_MSP_ID: str = "Org1MSP"
     FABRIC_PEER_ADDRESS: str = "peer0.org1.example.com:7051"
+    FABRIC_PEER_TLS_ROOTCERT_FILE: str = "/fabric/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt"
+    FABRIC_ADMIN_MSP: str = "/fabric/organizations/peerOrganizations/org1.example.com/users/Admin@org1.example.com/msp"
+
+    FABRIC_ENDORSING_PEERS: str = "peer0.org1.example.com:7051,peer0.org2.example.com:9051"
+    FABRIC_ENDORSING_TLS_CERTS: str = "/fabric/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt"
+
     FABRIC_ORDERER_ADDRESS: str = "orderer.example.com:7050"
     FABRIC_ORDERER_TLS_HOSTNAME: str = "orderer.example.com"
+    FABRIC_ORDERER_CA: str = "/fabric/organizations/ordererOrganizations/example.com/orderers/orderer.example.com/msp/tlscacerts/tlsca.example.com-cert.pem"
     FABRIC_CRYPTO_BASE: str = "/fabric/organizations"
 
     CONSENT_STORE_PATH: str = "/app/data/consent_policies.json"

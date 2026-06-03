@@ -24,6 +24,8 @@ def normalize_receipt(
     request_org: str = "",
     resource_type: str = "",
     purpose: str = "",
+    valid_from: str = "",
+    valid_until: str = "",
 ) -> dict:
     if event_type in {"CID_ANCHOR", "FILE_CID_ANCHOR"} and not validation_passed:
         raise ValueError("Invariant 1 violated: no anchor receipt without validation pass")
@@ -51,4 +53,6 @@ def normalize_receipt(
         "profileVersion": settings.PROFILE_VERSION,
         "validationPassed": validation_passed,
         "txTimestamp": now_utc_z(),
+        "validFrom": valid_from or None,
+        "validUntil": valid_until or None,
     }

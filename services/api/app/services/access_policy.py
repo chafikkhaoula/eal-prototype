@@ -1,36 +1,58 @@
 from datetime import datetime, timezone
+from typing import Any
 
 
-def _parse_iso(value: str | None) -> datetime | None:
+def _to_aware_utc(value: Any):
     if not value:
         return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+
+    return dt
 
 
-def evaluate_access(policy: dict | None, request_org: str, resource_type: str, purpose: str) -> tuple[str, str, str]:
-    if not policy:
-        return "DENIED", "ACCESS_DENIED", "no policy found"
-
-    if not policy.get("enabled", False):
-        return "DENIED", "ACCESS_DENIED", "policy disabled"
-
+def evaluate_access(
+    policy: dict[str, Any],
+    request_org: str,
+    resource_type: str,
+    purpose: str,
+):
     now = datetime.now(timezone.utc)
-    valid_from = _parse_iso(policy.get("validFrom"))
-    valid_until = _parse_iso(policy.get("validUntil"))
+
+    enabled = bool(policy.get("enabled", True))
+    if not enabled:
+        return "DENIED", "ACCESS_DENIED", "Policy disabled"
+
+    valid_from = _to_aware_utc(policy.get("validFrom"))
+    valid_until = _to_aware_utc(policy.get("validUntil"))
 
     if valid_from and now < valid_from:
-        return "DENIED", "ACCESS_DENIED", "policy not active yet"
+        return "DENIED", "ACCESS_DENIED", "Policy not yet active"
 
     if valid_until and now > valid_until:
-        return "DENIED", "ACCESS_DENIED", "policy expired"
+        return "DENIED", "ACCESS_DENIED", "Policy expired"
 
-    if request_org not in policy.get("allowedOrgs", []):
-        return "DENIED", "ACCESS_DENIED", "organization not allowed"
+    allowed_orgs = policy.get("allowedOrgs") or []
+    if allowed_orgs and request_org not in allowed_orgs:
+        return "DENIED", "ACCESS_DENIED", "Requesting organization not allowed"
 
-    if resource_type not in policy.get("resourceTypes", []):
-        return "DENIED", "ACCESS_DENIED", "resource type not allowed"
+    resource_types = policy.get("resourceTypes") or []
+    if resource_types and resource_type not in resource_types:
+        return "DENIED", "ACCESS_DENIED", "Resource type not allowed"
 
-    if purpose != policy.get("purpose"):
-        return "DENIED", "ACCESS_DENIED", "purpose mismatch"
+    allowed_purpose = policy.get("purpose")
+    if allowed_purpose and purpose != allowed_purpose:
+        return "DENIED", "ACCESS_DENIED", "Purpose not allowed"
 
-    return "GRANTED", "ACCESS_GRANTED", "policy matched"
+    return "GRANTED", "ACCESS_GRANTED", "Allowed by policy"

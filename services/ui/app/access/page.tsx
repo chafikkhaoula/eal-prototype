@@ -151,6 +151,24 @@ export default function AccessPage() {
     return value === undefined ? "" : String(value);
   }, [resultData]);
 
+  const validFrom = useMemo(() => {
+    if (!resultData) {
+      return "";
+    }
+
+    const value = resultData.validFrom;
+    return value === undefined || value === null ? "" : String(value);
+  }, [resultData]);
+
+  const validUntil = useMemo(() => {
+    if (!resultData) {
+      return "";
+    }
+
+    const value = resultData.validUntil;
+    return value === undefined || value === null ? "" : String(value);
+  }, [resultData]);
+
   function applyScenario(label: string) {
     const scenario = scenarios.find((item) => item.label === label);
     if (!scenario) {
@@ -350,6 +368,8 @@ export default function AccessPage() {
               <SummaryRow label="Resource type" value={resourceType} />
               <SummaryRow label="Purpose" value={purpose} />
               <SummaryRow label="Policy version" value={policyVersion} />
+              <SummaryRow label="Valid from" value={validFrom} />
+              <SummaryRow label="Valid until" value={validUntil} />
             </div>
 
             <div className="actionRow">

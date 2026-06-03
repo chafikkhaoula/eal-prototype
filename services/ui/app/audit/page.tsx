@@ -48,6 +48,8 @@ type TimelineItem = {
   validationPassed: boolean;
   sourceWorkflow: string;
   status: string;
+  validFrom?: string | null;
+  validUntil?: string | null;
   details?: Record<string, unknown>;
   traceability?: TraceabilityBlock;
   rawReceipt?: Record<string, unknown>;
@@ -256,8 +258,8 @@ export default function AuditPage() {
 </html>`.trim();
 
     downloadFile(
-      `audit_traceability_report_${data.patientPseudoId}.html`,
-      html,
+      `audit_traceability_report_${data.patientPseudoId}.html,
+      html`,
       "text/html;charset=utf-8"
     );
   }
@@ -416,6 +418,8 @@ export default function AuditPage() {
                     <SummaryRow label="Purpose" value={selectedItem.purpose} />
                     <SummaryRow label="Actor org" value={selectedItem.actorOrg} />
                     <SummaryRow label="Policy version" value={selectedItem.policyVersion} />
+                    <SummaryRow label="Valid from" value={selectedItem.validFrom} />
+                    <SummaryRow label="Valid until" value={selectedItem.validUntil} />
                     <SummaryRow label="Validation passed" value={String(selectedItem.validationPassed)} />
                     <SummaryRow label="CID" value={selectedItem.cid} />
                   </div>

@@ -44,7 +44,7 @@ def summarize(samples_ms):
 
 def timed_post(client, url, payload):
     t0 = time.perf_counter()
-    resp = client.post(url, headers=HEADERS, json=payload)
+    resp = client.post(url, headers=HEADERS, json=payload, timeout=None)
     dt_ms = (time.perf_counter() - t0) * 1000.0
     return resp, dt_ms
 
@@ -138,7 +138,7 @@ def run_publish():
 
         if scenario == "async":
             t0 = time.perf_counter()
-            flush_resp = client.post(f"{API_BASE}/flush", headers=HEADERS)
+            flush_resp = client.post(f"{API_BASE}/flush", headers=HEADERS, timeout=None)
             flush_ms = (time.perf_counter() - t0) * 1000.0
 
             if not flush_resp.is_success:

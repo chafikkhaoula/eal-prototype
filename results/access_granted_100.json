@@ -1,0 +1,1 @@
+{"workflow":"access","scenario":"granted","iterations":100,"granted_count":100,"denied_count":0,"success_count":100,"error_count":0,"avg_ms":2384.013,"p95_ms":2488.693,"rps":0.419,"total_wall_seconds":238.401}

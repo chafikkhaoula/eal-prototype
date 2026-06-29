@@ -381,7 +381,7 @@ export default function BenchmarkPage() {
             <input
               type="number"
               min={1}
-              max={500}
+              max={5000}
               value={iterations}
               onChange={(e) => setIterations(Number(e.target.value))}
               style={styles.input}

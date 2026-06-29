@@ -1,0 +1,1 @@
+{"workflow":"audit","scenario":"timeline_only","iterations":1000,"success_count":1000,"error_count":0,"avg_ms":129.065,"p95_ms":181.479,"rps":7.748,"total_wall_seconds":129.065,"timeline_reconstruction_ms":129.065}

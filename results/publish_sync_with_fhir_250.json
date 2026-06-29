@@ -1,0 +1,1 @@
+{"workflow":"publish","scenario":"sync","iterations":250,"submitToFhir":true,"success_count":250,"error_count":0,"avg_ms":2485.626,"p95_ms":2820.885,"rps":0.402,"total_wall_seconds":621.407}

@@ -1,0 +1,4 @@
+
+# EAL Fabric Gateway local artifacts
+services/fabric-gateway/eal-fabric-gateway
+services/fabric-gateway/*.bak

@@ -6,146 +6,196 @@ from typing import Any
 from app.core.config import settings
 
 
-def _split_csv(value: str) -> list[str]:
-    return [item.strip() for item in value.split(",") if item.strip()]
+class FabricClient:
+    """
+    Fabric client abstraction.
 
+    The current backend uses the Fabric peer CLI. A persistent Fabric
+    Gateway implementation can later replace this backend without changing
+    the public consent, receipt, and timeline functions below.
+    """
 
-def _peer_env() -> dict[str, str]:
-    env = os.environ.copy()
-    env["PATH"] = f"/fabric/bin:{env.get('PATH', '')}"
-    env["FABRIC_CFG_PATH"] = settings.FABRIC_CFG_PATH
-    env["CORE_PEER_TLS_ENABLED"] = (
-        "true" if settings.FABRIC_TLS_ENABLED else "false"
-    )
-    env["CORE_PEER_LOCALMSPID"] = settings.FABRIC_MSP_ID
-    env["CORE_PEER_TLS_ROOTCERT_FILE"] = (
-        settings.FABRIC_PEER_TLS_ROOTCERT_FILE
-    )
-    env["CORE_PEER_MSPCONFIGPATH"] = settings.FABRIC_ADMIN_MSP
-    env["CORE_PEER_ADDRESS"] = settings.FABRIC_PEER_ADDRESS
-    return env
+    def __init__(self) -> None:
+        self.channel = settings.FABRIC_CHANNEL
+        self.chaincode = settings.FABRIC_CHAINCODE
+        self.orderer_address = settings.FABRIC_ORDERER_ADDRESS
+        self.orderer_tls_hostname = settings.FABRIC_ORDERER_TLS_HOSTNAME
+        self.orderer_ca = settings.FABRIC_ORDERER_CA
 
+    @staticmethod
+    def _split_csv(value: str) -> list[str]:
+        return [
+            item.strip()
+            for item in value.split(",")
+            if item.strip()
+        ]
 
-def _run_peer_command(args: list[str], timeout: int = 120) -> str:
-    result = subprocess.run(
-        args,
-        env=_peer_env(),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    def _peer_env(self) -> dict[str, str]:
+        env = os.environ.copy()
 
-    if result.returncode != 0:
-        raise RuntimeError(
-            result.stderr.strip()
-            or result.stdout.strip()
-            or "peer command failed"
+        env["PATH"] = f"/fabric/bin:{env.get('PATH', '')}"
+        env["FABRIC_CFG_PATH"] = settings.FABRIC_CFG_PATH
+        env["CORE_PEER_TLS_ENABLED"] = (
+            "true" if settings.FABRIC_TLS_ENABLED else "false"
+        )
+        env["CORE_PEER_LOCALMSPID"] = settings.FABRIC_MSP_ID
+        env["CORE_PEER_TLS_ROOTCERT_FILE"] = (
+            settings.FABRIC_PEER_TLS_ROOTCERT_FILE
+        )
+        env["CORE_PEER_MSPCONFIGPATH"] = (
+            settings.FABRIC_ADMIN_MSP
+        )
+        env["CORE_PEER_ADDRESS"] = (
+            settings.FABRIC_PEER_ADDRESS
         )
 
-    return result.stdout.strip()
+        return env
 
-
-def _invoke_peer_args() -> list[str]:
-    peer_addresses = _split_csv(settings.FABRIC_ENDORSING_PEERS)
-    tls_certs = _split_csv(settings.FABRIC_ENDORSING_TLS_CERTS)
-
-    if len(peer_addresses) != len(tls_certs):
-        raise RuntimeError(
-            "FABRIC_ENDORSING_PEERS and FABRIC_ENDORSING_TLS_CERTS "
-            "must have the same number of entries"
+    def _run_peer_command(
+        self,
+        args: list[str],
+        timeout: int = 120,
+    ) -> str:
+        result = subprocess.run(
+            args,
+            env=self._peer_env(),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
 
-    args: list[str] = []
+        if result.returncode != 0:
+            raise RuntimeError(
+                result.stderr.strip()
+                or result.stdout.strip()
+                or "peer command failed"
+            )
 
-    for address, cert in zip(peer_addresses, tls_certs):
-        args.extend(
-            [
-                "--peerAddresses",
-                address,
-                "--tlsRootCertFiles",
-                cert,
-            ]
+        return result.stdout.strip()
+
+    def _invoke_peer_args(self) -> list[str]:
+        peer_addresses = self._split_csv(
+            settings.FABRIC_ENDORSING_PEERS
+        )
+        tls_certs = self._split_csv(
+            settings.FABRIC_ENDORSING_TLS_CERTS
         )
 
-    return args
+        if len(peer_addresses) != len(tls_certs):
+            raise RuntimeError(
+                "FABRIC_ENDORSING_PEERS and "
+                "FABRIC_ENDORSING_TLS_CERTS must have "
+                "the same number of entries"
+            )
+
+        args: list[str] = []
+
+        for address, cert in zip(
+            peer_addresses,
+            tls_certs,
+        ):
+            args.extend(
+                [
+                    "--peerAddresses",
+                    address,
+                    "--tlsRootCertFiles",
+                    cert,
+                ]
+            )
+
+        return args
+
+    @staticmethod
+    def _clean_query_output(output: str) -> str:
+        if output.startswith("Query Result:"):
+            output = output.split(
+                "Query Result:",
+                1,
+            )[1].strip()
+
+        return output.strip()
+
+    def invoke(
+        self,
+        function_name: str,
+        arguments: list[str],
+        timeout: int = 180,
+    ) -> str:
+        ctor = json.dumps(
+            {
+                "function": function_name,
+                "Args": arguments,
+            },
+            separators=(",", ":"),
+        )
+
+        args = [
+            "peer",
+            "chaincode",
+            "invoke",
+            "-o",
+            self.orderer_address,
+            "--ordererTLSHostnameOverride",
+            self.orderer_tls_hostname,
+            "--tls",
+            "--cafile",
+            self.orderer_ca,
+            "-C",
+            self.channel,
+            "-n",
+            self.chaincode,
+            *self._invoke_peer_args(),
+            "--waitForEvent",
+            "--waitForEventTimeout",
+            "30s",
+            "-c",
+            ctor,
+        ]
+
+        return self._run_peer_command(
+            args,
+            timeout=timeout,
+        )
+
+    def query(
+        self,
+        function_name: str,
+        arguments: list[str],
+    ) -> str:
+        ctor = json.dumps(
+            {
+                "Args": [
+                    function_name,
+                    *arguments,
+                ],
+            },
+            separators=(",", ":"),
+        )
+
+        args = [
+            "peer",
+            "chaincode",
+            "query",
+            "-C",
+            self.channel,
+            "-n",
+            self.chaincode,
+            "-c",
+            ctor,
+        ]
+
+        output = self._run_peer_command(args)
+
+        return self._clean_query_output(output)
 
 
-def _clean_query_output(output: str) -> str:
-    if output.startswith("Query Result:"):
-        output = output.split("Query Result:", 1)[1].strip()
-
-    return output.strip()
+fabric_client = FabricClient()
 
 
-def _invoke_chaincode(
-    function_name: str,
-    arguments: list[str],
-    timeout: int = 180,
+def create_receipt(
+    receipt: dict[str, Any],
 ) -> str:
-    ctor = json.dumps(
-        {
-            "function": function_name,
-            "Args": arguments,
-        },
-        separators=(",", ":"),
-    )
-
-    args = [
-        "peer",
-        "chaincode",
-        "invoke",
-        "-o",
-        settings.FABRIC_ORDERER_ADDRESS,
-        "--ordererTLSHostnameOverride",
-        settings.FABRIC_ORDERER_TLS_HOSTNAME,
-        "--tls",
-        "--cafile",
-        settings.FABRIC_ORDERER_CA,
-        "-C",
-        settings.FABRIC_CHANNEL,
-        "-n",
-        settings.FABRIC_CHAINCODE,
-        *_invoke_peer_args(),
-        "--waitForEvent",
-        "--waitForEventTimeout",
-        "30s",
-        "-c",
-        ctor,
-    ]
-
-    return _run_peer_command(args, timeout=timeout)
-
-
-def _query_chaincode(
-    function_name: str,
-    arguments: list[str],
-) -> str:
-    ctor = json.dumps(
-        {
-            "Args": [function_name, *arguments],
-        },
-        separators=(",", ":"),
-    )
-
-    args = [
-        "peer",
-        "chaincode",
-        "query",
-        "-C",
-        settings.FABRIC_CHANNEL,
-        "-n",
-        settings.FABRIC_CHAINCODE,
-        "-c",
-        ctor,
-    ]
-
-    output = _run_peer_command(args)
-
-    return _clean_query_output(output)
-
-
-def create_receipt(receipt: dict[str, Any]) -> str:
-    return _invoke_chaincode(
+    return fabric_client.invoke(
         "CreateReceipt",
         [
             receipt["id"],
@@ -159,7 +209,11 @@ def create_receipt(receipt: dict[str, Any]) -> str:
             receipt.get("purpose", ""),
             receipt["policyVersion"],
             receipt["profileVersion"],
-            "true" if receipt["validationPassed"] else "false",
+            (
+                "true"
+                if receipt["validationPassed"]
+                else "false"
+            ),
             receipt["txTimestamp"],
         ],
     )
@@ -169,14 +223,17 @@ def get_patient_timeline(
     patient_pseudo_id: str,
 ) -> list[dict[str, Any]]:
     try:
-        output = _query_chaincode(
+        output = fabric_client.query(
             "GetPatientTimeline",
             [patient_pseudo_id],
         )
     except RuntimeError as exc:
         message = str(exc).lower()
 
-        if "does not exist" in message or "not found" in message:
+        if (
+            "does not exist" in message
+            or "not found" in message
+        ):
             return []
 
         raise
@@ -191,14 +248,17 @@ def get_active_consent_policy(
     patient_pseudo_id: str,
 ) -> dict[str, Any] | None:
     try:
-        output = _query_chaincode(
+        output = fabric_client.query(
             "GetActiveConsent",
             [patient_pseudo_id],
         )
     except RuntimeError as exc:
         message = str(exc).lower()
 
-        if "does not exist" in message or "not found" in message:
+        if (
+            "does not exist" in message
+            or "not found" in message
+        ):
             return None
 
         raise
@@ -212,17 +272,24 @@ def get_active_consent_policy(
 def create_consent_policy(
     policy: dict[str, Any],
 ) -> str:
-    return _invoke_chaincode(
+    return fabric_client.invoke(
         "CreateConsent",
         [
             policy["patientPseudoId"],
-            json.dumps(policy["allowedOrgs"], separators=(",", ":")),
+            json.dumps(
+                policy["allowedOrgs"],
+                separators=(",", ":"),
+            ),
             json.dumps(
                 policy["resourceTypes"],
                 separators=(",", ":"),
             ),
             policy["purpose"],
-            "true" if policy.get("enabled", True) else "false",
+            (
+                "true"
+                if policy.get("enabled", True)
+                else "false"
+            ),
             policy.get("validFrom") or "",
             policy.get("validUntil") or "",
             policy["updatedAt"],
@@ -233,17 +300,24 @@ def create_consent_policy(
 def update_consent_policy(
     policy: dict[str, Any],
 ) -> str:
-    return _invoke_chaincode(
+    return fabric_client.invoke(
         "UpdateConsent",
         [
             policy["patientPseudoId"],
-            json.dumps(policy["allowedOrgs"], separators=(",", ":")),
+            json.dumps(
+                policy["allowedOrgs"],
+                separators=(",", ":"),
+            ),
             json.dumps(
                 policy["resourceTypes"],
                 separators=(",", ":"),
             ),
             policy["purpose"],
-            "true" if policy.get("enabled", True) else "false",
+            (
+                "true"
+                if policy.get("enabled", True)
+                else "false"
+            ),
             policy.get("validFrom") or "",
             policy.get("validUntil") or "",
             policy["updatedAt"],
@@ -255,7 +329,7 @@ def revoke_consent_policy(
     patient_pseudo_id: str,
     updated_at: str,
 ) -> str:
-    return _invoke_chaincode(
+    return fabric_client.invoke(
         "RevokeConsent",
         [
             patient_pseudo_id,

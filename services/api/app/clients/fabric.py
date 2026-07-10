@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 from typing import Any
+
 from app.core.config import settings
 
 
@@ -13,9 +14,13 @@ def _peer_env() -> dict[str, str]:
     env = os.environ.copy()
     env["PATH"] = f"/fabric/bin:{env.get('PATH', '')}"
     env["FABRIC_CFG_PATH"] = settings.FABRIC_CFG_PATH
-    env["CORE_PEER_TLS_ENABLED"] = "true" if settings.FABRIC_TLS_ENABLED else "false"
+    env["CORE_PEER_TLS_ENABLED"] = (
+        "true" if settings.FABRIC_TLS_ENABLED else "false"
+    )
     env["CORE_PEER_LOCALMSPID"] = settings.FABRIC_MSP_ID
-    env["CORE_PEER_TLS_ROOTCERT_FILE"] = settings.FABRIC_PEER_TLS_ROOTCERT_FILE
+    env["CORE_PEER_TLS_ROOTCERT_FILE"] = (
+        settings.FABRIC_PEER_TLS_ROOTCERT_FILE
+    )
     env["CORE_PEER_MSPCONFIGPATH"] = settings.FABRIC_ADMIN_MSP
     env["CORE_PEER_ADDRESS"] = settings.FABRIC_PEER_ADDRESS
     return env
@@ -29,8 +34,14 @@ def _run_peer_command(args: list[str], timeout: int = 120) -> str:
         text=True,
         timeout=timeout,
     )
+
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "peer command failed")
+        raise RuntimeError(
+            result.stderr.strip()
+            or result.stdout.strip()
+            or "peer command failed"
+        )
+
     return result.stdout.strip()
 
 
@@ -39,79 +50,215 @@ def _invoke_peer_args() -> list[str]:
     tls_certs = _split_csv(settings.FABRIC_ENDORSING_TLS_CERTS)
 
     if len(peer_addresses) != len(tls_certs):
-        raise RuntimeError("FABRIC_ENDORSING_PEERS and FABRIC_ENDORSING_TLS_CERTS must have the same number of entries")
+        raise RuntimeError(
+            "FABRIC_ENDORSING_PEERS and FABRIC_ENDORSING_TLS_CERTS "
+            "must have the same number of entries"
+        )
 
     args: list[str] = []
+
     for address, cert in zip(peer_addresses, tls_certs):
-        args.extend(["--peerAddresses", address, "--tlsRootCertFiles", cert])
+        args.extend(
+            [
+                "--peerAddresses",
+                address,
+                "--tlsRootCertFiles",
+                cert,
+            ]
+        )
 
     return args
 
 
-def create_receipt(receipt: dict[str, Any]) -> str:
+def _clean_query_output(output: str) -> str:
+    if output.startswith("Query Result:"):
+        output = output.split("Query Result:", 1)[1].strip()
+
+    return output.strip()
+
+
+def _invoke_chaincode(
+    function_name: str,
+    arguments: list[str],
+    timeout: int = 180,
+) -> str:
     ctor = json.dumps(
         {
-            "function": "CreateReceipt",
-            "Args": [
-                receipt["id"],
-                receipt["patientPseudoId"],
-                receipt["eventType"],
-                receipt.get("bundleCID", ""),
-                receipt.get("fileCID", ""),
-                receipt.get("decision", ""),
-                receipt.get("requestOrg", ""),
-                receipt.get("resourceType", ""),
-                receipt.get("purpose", ""),
-                receipt["policyVersion"],
-                receipt["profileVersion"],
-                "true" if receipt["validationPassed"] else "false",
-                receipt["txTimestamp"],
-            ],
+            "function": function_name,
+            "Args": arguments,
         },
         separators=(",", ":"),
     )
 
     args = [
-        "peer", "chaincode", "invoke",
-        "-o", settings.FABRIC_ORDERER_ADDRESS,
-        "--ordererTLSHostnameOverride", settings.FABRIC_ORDERER_TLS_HOSTNAME,
+        "peer",
+        "chaincode",
+        "invoke",
+        "-o",
+        settings.FABRIC_ORDERER_ADDRESS,
+        "--ordererTLSHostnameOverride",
+        settings.FABRIC_ORDERER_TLS_HOSTNAME,
         "--tls",
-        "--cafile", settings.FABRIC_ORDERER_CA,
-        "-C", settings.FABRIC_CHANNEL,
-        "-n", settings.FABRIC_CHAINCODE,
+        "--cafile",
+        settings.FABRIC_ORDERER_CA,
+        "-C",
+        settings.FABRIC_CHANNEL,
+        "-n",
+        settings.FABRIC_CHAINCODE,
         *_invoke_peer_args(),
         "--waitForEvent",
-        "--waitForEventTimeout", "30s",
-        "-c", ctor,
+        "--waitForEventTimeout",
+        "30s",
+        "-c",
+        ctor,
     ]
-    return _run_peer_command(args, timeout=180)
+
+    return _run_peer_command(args, timeout=timeout)
 
 
-def get_patient_timeline(patient_pseudo_id: str) -> list[dict[str, Any]]:
+def _query_chaincode(
+    function_name: str,
+    arguments: list[str],
+) -> str:
     ctor = json.dumps(
-        {"Args": ["GetPatientTimeline", patient_pseudo_id]},
+        {
+            "Args": [function_name, *arguments],
+        },
         separators=(",", ":"),
     )
 
     args = [
-        "peer", "chaincode", "query",
-        "-C", settings.FABRIC_CHANNEL,
-        "-n", settings.FABRIC_CHAINCODE,
-        "-c", ctor,
+        "peer",
+        "chaincode",
+        "query",
+        "-C",
+        settings.FABRIC_CHANNEL,
+        "-n",
+        settings.FABRIC_CHAINCODE,
+        "-c",
+        ctor,
     ]
 
-    try:
-        output = _run_peer_command(args)
-    except RuntimeError as exc:
-        message = str(exc)
-        if "does not exist" in message.lower() or "not found" in message.lower():
-            return []
-        raise
+    output = _run_peer_command(args)
 
-    if output.startswith("Query Result:"):
-        output = output.split("Query Result:", 1)[1].strip()
+    return _clean_query_output(output)
+
+
+def create_receipt(receipt: dict[str, Any]) -> str:
+    return _invoke_chaincode(
+        "CreateReceipt",
+        [
+            receipt["id"],
+            receipt["patientPseudoId"],
+            receipt["eventType"],
+            receipt.get("bundleCID", ""),
+            receipt.get("fileCID", ""),
+            receipt.get("decision", ""),
+            receipt.get("requestOrg", ""),
+            receipt.get("resourceType", ""),
+            receipt.get("purpose", ""),
+            receipt["policyVersion"],
+            receipt["profileVersion"],
+            "true" if receipt["validationPassed"] else "false",
+            receipt["txTimestamp"],
+        ],
+    )
+
+
+def get_patient_timeline(
+    patient_pseudo_id: str,
+) -> list[dict[str, Any]]:
+    try:
+        output = _query_chaincode(
+            "GetPatientTimeline",
+            [patient_pseudo_id],
+        )
+    except RuntimeError as exc:
+        message = str(exc).lower()
+
+        if "does not exist" in message or "not found" in message:
+            return []
+
+        raise
 
     if not output:
         return []
 
     return json.loads(output)
+
+
+def get_active_consent_policy(
+    patient_pseudo_id: str,
+) -> dict[str, Any] | None:
+    try:
+        output = _query_chaincode(
+            "GetActiveConsent",
+            [patient_pseudo_id],
+        )
+    except RuntimeError as exc:
+        message = str(exc).lower()
+
+        if "does not exist" in message or "not found" in message:
+            return None
+
+        raise
+
+    if not output:
+        return None
+
+    return json.loads(output)
+
+
+def create_consent_policy(
+    policy: dict[str, Any],
+) -> str:
+    return _invoke_chaincode(
+        "CreateConsent",
+        [
+            policy["patientPseudoId"],
+            json.dumps(policy["allowedOrgs"], separators=(",", ":")),
+            json.dumps(
+                policy["resourceTypes"],
+                separators=(",", ":"),
+            ),
+            policy["purpose"],
+            "true" if policy.get("enabled", True) else "false",
+            policy.get("validFrom") or "",
+            policy.get("validUntil") or "",
+            policy["updatedAt"],
+        ],
+    )
+
+
+def update_consent_policy(
+    policy: dict[str, Any],
+) -> str:
+    return _invoke_chaincode(
+        "UpdateConsent",
+        [
+            policy["patientPseudoId"],
+            json.dumps(policy["allowedOrgs"], separators=(",", ":")),
+            json.dumps(
+                policy["resourceTypes"],
+                separators=(",", ":"),
+            ),
+            policy["purpose"],
+            "true" if policy.get("enabled", True) else "false",
+            policy.get("validFrom") or "",
+            policy.get("validUntil") or "",
+            policy["updatedAt"],
+        ],
+    )
+
+
+def revoke_consent_policy(
+    patient_pseudo_id: str,
+    updated_at: str,
+) -> str:
+    return _invoke_chaincode(
+        "RevokeConsent",
+        [
+            patient_pseudo_id,
+            updated_at,
+        ],
+    )

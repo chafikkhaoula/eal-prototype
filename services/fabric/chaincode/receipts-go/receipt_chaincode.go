@@ -1,196 +1,435 @@
 package main
 
 import (
-"encoding/json"
-"fmt"
-"strings"
+	"encoding/json"
+	"fmt"
+	"strings"
 
-"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
+	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 )
 
 const receiptPrefix = "receipt:"
+const consentPrefix = "consent:"
 const patientTimelineIndex = "patient~ts~id"
 
 type SmartContract struct {
-contractapi.Contract
+	contractapi.Contract
 }
 
 type Receipt struct {
-DocType          string `json:"docType"`
-ID               string `json:"id"`
-PatientPseudoID  string `json:"patientPseudoId"`
-EventType        string `json:"eventType"`
-BundleCID        string `json:"bundleCID"`
-FileCID          string `json:"fileCID"`
-Decision         string `json:"decision"`
-RequestOrg       string `json:"requestOrg"`
-ResourceType     string `json:"resourceType"`
-Purpose          string `json:"purpose"`
-PolicyVersion    string `json:"policyVersion"`
-ProfileVersion   string `json:"profileVersion"`
-ValidationPassed bool   `json:"validationPassed"`
-TxTimestamp      string `json:"txTimestamp"`
+	DocType          string `json:"docType"`
+	ID               string `json:"id"`
+	PatientPseudoID  string `json:"patientPseudoId"`
+	EventType        string `json:"eventType"`
+	BundleCID        string `json:"bundleCID"`
+	FileCID          string `json:"fileCID"`
+	Decision         string `json:"decision"`
+	RequestOrg       string `json:"requestOrg"`
+	ResourceType     string `json:"resourceType"`
+	Purpose          string `json:"purpose"`
+	PolicyVersion    string `json:"policyVersion"`
+	ProfileVersion   string `json:"profileVersion"`
+	ValidationPassed bool   `json:"validationPassed"`
+	TxTimestamp      string `json:"txTimestamp"`
+}
+
+type ConsentPolicy struct {
+	DocType         string   `json:"docType"`
+	PatientPseudoID string   `json:"patientPseudoId"`
+	AllowedOrgs     []string `json:"allowedOrgs"`
+	ResourceTypes   []string `json:"resourceTypes"`
+	Purpose         string   `json:"purpose"`
+	Enabled         bool     `json:"enabled"`
+	ValidFrom       string   `json:"validFrom"`
+	ValidUntil      string   `json:"validUntil"`
+	Version         int      `json:"version"`
+	UpdatedAt       string   `json:"updatedAt"`
 }
 
 func receiptKey(id string) string {
-return receiptPrefix + id
+	return receiptPrefix + id
+}
+
+func consentKey(patientPseudoId string) string {
+	return consentPrefix + patientPseudoId
 }
 
 func parseBoolString(value string) bool {
-return strings.EqualFold(value, "true")
+	return strings.EqualFold(value, "true")
+}
+
+func (s *SmartContract) GetActiveConsent(
+	ctx contractapi.TransactionContextInterface,
+	patientPseudoId string,
+) (*ConsentPolicy, error) {
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf("patientPseudoId is required")
+	}
+
+	data, err := ctx.GetStub().GetState(consentKey(patientPseudoId))
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, fmt.Errorf("consent policy for patient %s does not exist", patientPseudoId)
+	}
+
+	var policy ConsentPolicy
+	if err := json.Unmarshal(data, &policy); err != nil {
+		return nil, err
+	}
+
+	return &policy, nil
+}
+
+func (s *SmartContract) CreateConsent(
+	ctx contractapi.TransactionContextInterface,
+	patientPseudoId string,
+	allowedOrgsJSON string,
+	resourceTypesJSON string,
+	purpose string,
+	enabled string,
+	validFrom string,
+	validUntil string,
+	updatedAt string,
+) (*ConsentPolicy, error) {
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf("patientPseudoId is required")
+	}
+	if allowedOrgsJSON == "" {
+		return nil, fmt.Errorf("allowedOrgs is required")
+	}
+	if resourceTypesJSON == "" {
+		return nil, fmt.Errorf("resourceTypes is required")
+	}
+	if purpose == "" {
+		return nil, fmt.Errorf("purpose is required")
+	}
+	if updatedAt == "" {
+		return nil, fmt.Errorf("updatedAt is required")
+	}
+
+	key := consentKey(patientPseudoId)
+
+	existing, err := ctx.GetStub().GetState(key)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, fmt.Errorf("consent policy for patient %s already exists", patientPseudoId)
+	}
+
+	var allowedOrgs []string
+	if err := json.Unmarshal([]byte(allowedOrgsJSON), &allowedOrgs); err != nil {
+		return nil, fmt.Errorf("invalid allowedOrgs JSON: %v", err)
+	}
+	if len(allowedOrgs) == 0 {
+		return nil, fmt.Errorf("allowedOrgs must not be empty")
+	}
+
+	var resourceTypes []string
+	if err := json.Unmarshal([]byte(resourceTypesJSON), &resourceTypes); err != nil {
+		return nil, fmt.Errorf("invalid resourceTypes JSON: %v", err)
+	}
+	if len(resourceTypes) == 0 {
+		return nil, fmt.Errorf("resourceTypes must not be empty")
+	}
+
+	policy := ConsentPolicy{
+		DocType:         "consentPolicy",
+		PatientPseudoID: patientPseudoId,
+		AllowedOrgs:     allowedOrgs,
+		ResourceTypes:   resourceTypes,
+		Purpose:         purpose,
+		Enabled:         parseBoolString(enabled),
+		ValidFrom:       validFrom,
+		ValidUntil:      validUntil,
+		Version:         1,
+		UpdatedAt:       updatedAt,
+	}
+
+	policyJSON, err := json.Marshal(policy)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ctx.GetStub().PutState(key, policyJSON); err != nil {
+		return nil, err
+	}
+
+	return &policy, nil
+}
+
+func (s *SmartContract) UpdateConsent(
+	ctx contractapi.TransactionContextInterface,
+	patientPseudoId string,
+	allowedOrgsJSON string,
+	resourceTypesJSON string,
+	purpose string,
+	enabled string,
+	validFrom string,
+	validUntil string,
+	updatedAt string,
+) (*ConsentPolicy, error) {
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf("patientPseudoId is required")
+	}
+	if allowedOrgsJSON == "" {
+		return nil, fmt.Errorf("allowedOrgs is required")
+	}
+	if resourceTypesJSON == "" {
+		return nil, fmt.Errorf("resourceTypes is required")
+	}
+	if purpose == "" {
+		return nil, fmt.Errorf("purpose is required")
+	}
+	if updatedAt == "" {
+		return nil, fmt.Errorf("updatedAt is required")
+	}
+
+	current, err := s.GetActiveConsent(ctx, patientPseudoId)
+	if err != nil {
+		return nil, err
+	}
+
+	var allowedOrgs []string
+	if err := json.Unmarshal([]byte(allowedOrgsJSON), &allowedOrgs); err != nil {
+		return nil, fmt.Errorf("invalid allowedOrgs JSON: %v", err)
+	}
+	if len(allowedOrgs) == 0 {
+		return nil, fmt.Errorf("allowedOrgs must not be empty")
+	}
+
+	var resourceTypes []string
+	if err := json.Unmarshal([]byte(resourceTypesJSON), &resourceTypes); err != nil {
+		return nil, fmt.Errorf("invalid resourceTypes JSON: %v", err)
+	}
+	if len(resourceTypes) == 0 {
+		return nil, fmt.Errorf("resourceTypes must not be empty")
+	}
+
+	updated := ConsentPolicy{
+		DocType:         "consentPolicy",
+		PatientPseudoID: patientPseudoId,
+		AllowedOrgs:     allowedOrgs,
+		ResourceTypes:   resourceTypes,
+		Purpose:         purpose,
+		Enabled:         parseBoolString(enabled),
+		ValidFrom:       validFrom,
+		ValidUntil:      validUntil,
+		Version:         current.Version + 1,
+		UpdatedAt:       updatedAt,
+	}
+
+	updatedJSON, err := json.Marshal(updated)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ctx.GetStub().PutState(consentKey(patientPseudoId), updatedJSON); err != nil {
+		return nil, err
+	}
+
+	return &updated, nil
+}
+
+func (s *SmartContract) RevokeConsent(
+	ctx contractapi.TransactionContextInterface,
+	patientPseudoId string,
+	updatedAt string,
+) (*ConsentPolicy, error) {
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf("patientPseudoId is required")
+	}
+	if updatedAt == "" {
+		return nil, fmt.Errorf("updatedAt is required")
+	}
+
+	current, err := s.GetActiveConsent(ctx, patientPseudoId)
+	if err != nil {
+		return nil, err
+	}
+
+	if !current.Enabled {
+		return nil, fmt.Errorf("consent policy for patient %s is already revoked", patientPseudoId)
+	}
+
+	revoked := ConsentPolicy{
+		DocType:         "consentPolicy",
+		PatientPseudoID: current.PatientPseudoID,
+		AllowedOrgs:     current.AllowedOrgs,
+		ResourceTypes:   current.ResourceTypes,
+		Purpose:         current.Purpose,
+		Enabled:         false,
+		ValidFrom:       current.ValidFrom,
+		ValidUntil:      current.ValidUntil,
+		Version:         current.Version + 1,
+		UpdatedAt:       updatedAt,
+	}
+
+	revokedJSON, err := json.Marshal(revoked)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ctx.GetStub().PutState(consentKey(patientPseudoId), revokedJSON); err != nil {
+		return nil, err
+	}
+
+	return &revoked, nil
 }
 
 func (s *SmartContract) ReceiptExists(ctx contractapi.TransactionContextInterface, id string) (bool, error) {
-data, err := ctx.GetStub().GetState(receiptKey(id))
-if err != nil {
-return false, err
-}
-return data != nil, nil
+	data, err := ctx.GetStub().GetState(receiptKey(id))
+	if err != nil {
+		return false, err
+	}
+	return data != nil, nil
 }
 
 func (s *SmartContract) CreateReceipt(
-ctx contractapi.TransactionContextInterface,
-id string,
-patientPseudoId string,
-eventType string,
-bundleCID string,
-fileCID string,
-decision string,
-requestOrg string,
-resourceType string,
-purpose string,
-policyVersion string,
-profileVersion string,
-validationPassed string,
-txTimestamp string,
+	ctx contractapi.TransactionContextInterface,
+	id string,
+	patientPseudoId string,
+	eventType string,
+	bundleCID string,
+	fileCID string,
+	decision string,
+	requestOrg string,
+	resourceType string,
+	purpose string,
+	policyVersion string,
+	profileVersion string,
+	validationPassed string,
+	txTimestamp string,
 ) error {
-if id == "" {
-return fmt.Errorf("id is required")
-}
-if patientPseudoId == "" {
-return fmt.Errorf("patientPseudoId is required")
-}
-if eventType == "" {
-return fmt.Errorf("eventType is required")
-}
-if policyVersion == "" {
-return fmt.Errorf("policyVersion is required")
-}
-if profileVersion == "" {
-return fmt.Errorf("profileVersion is required")
-}
-if txTimestamp == "" {
-return fmt.Errorf("txTimestamp is required")
-}
+	if id == "" {
+		return fmt.Errorf("id is required")
+	}
+	if patientPseudoId == "" {
+		return fmt.Errorf("patientPseudoId is required")
+	}
+	if eventType == "" {
+		return fmt.Errorf("eventType is required")
+	}
+	if policyVersion == "" {
+		return fmt.Errorf("policyVersion is required")
+	}
+	if profileVersion == "" {
+		return fmt.Errorf("profileVersion is required")
+	}
+	if txTimestamp == "" {
+		return fmt.Errorf("txTimestamp is required")
+	}
 
-exists, err := s.ReceiptExists(ctx, id)
-if err != nil {
-return err
-}
-if exists {
-return fmt.Errorf("receipt %s already exists", id)
-}
+	exists, err := s.ReceiptExists(ctx, id)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return fmt.Errorf("receipt %s already exists", id)
+	}
 
-receipt := Receipt{
-DocType:          "receipt",
-ID:               id,
-PatientPseudoID:  patientPseudoId,
-EventType:        eventType,
-BundleCID:        bundleCID,
-FileCID:          fileCID,
-Decision:         decision,
-RequestOrg:       requestOrg,
-ResourceType:     resourceType,
-Purpose:          purpose,
-PolicyVersion:    policyVersion,
-ProfileVersion:   profileVersion,
-ValidationPassed: parseBoolString(validationPassed),
-TxTimestamp:      txTimestamp,
-}
+	receipt := Receipt{
+		DocType:          "receipt",
+		ID:               id,
+		PatientPseudoID:  patientPseudoId,
+		EventType:        eventType,
+		BundleCID:        bundleCID,
+		FileCID:          fileCID,
+		Decision:         decision,
+		RequestOrg:       requestOrg,
+		ResourceType:     resourceType,
+		Purpose:          purpose,
+		PolicyVersion:    policyVersion,
+		ProfileVersion:   profileVersion,
+		ValidationPassed: parseBoolString(validationPassed),
+		TxTimestamp:      txTimestamp,
+	}
 
-receiptJSON, err := json.Marshal(receipt)
-if err != nil {
-return err
-}
+	receiptJSON, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
 
-if err := ctx.GetStub().PutState(receiptKey(id), receiptJSON); err != nil {
-return err
-}
+	if err := ctx.GetStub().PutState(receiptKey(id), receiptJSON); err != nil {
+		return err
+	}
 
-indexKey, err := ctx.GetStub().CreateCompositeKey(patientTimelineIndex, []string{
-patientPseudoId,
-txTimestamp,
-id,
-})
-if err != nil {
-return err
-}
+	indexKey, err := ctx.GetStub().CreateCompositeKey(patientTimelineIndex, []string{
+		patientPseudoId,
+		txTimestamp,
+		id,
+	})
+	if err != nil {
+		return err
+	}
 
-return ctx.GetStub().PutState(indexKey, []byte{0})
+	return ctx.GetStub().PutState(indexKey, []byte{0})
 }
 
 func (s *SmartContract) ReadReceipt(ctx contractapi.TransactionContextInterface, id string) (*Receipt, error) {
-data, err := ctx.GetStub().GetState(receiptKey(id))
-if err != nil {
-return nil, err
-}
-if data == nil {
-return nil, fmt.Errorf("receipt %s does not exist", id)
-}
+	data, err := ctx.GetStub().GetState(receiptKey(id))
+	if err != nil {
+		return nil, err
+	}
+	if data == nil {
+		return nil, fmt.Errorf("receipt %s does not exist", id)
+	}
 
-var receipt Receipt
-if err := json.Unmarshal(data, &receipt); err != nil {
-return nil, err
-}
+	var receipt Receipt
+	if err := json.Unmarshal(data, &receipt); err != nil {
+		return nil, err
+	}
 
-return &receipt, nil
+	return &receipt, nil
 }
 
 func (s *SmartContract) GetPatientTimeline(ctx contractapi.TransactionContextInterface, patientPseudoId string) ([]*Receipt, error) {
-if patientPseudoId == "" {
-return nil, fmt.Errorf("patientPseudoId is required")
-}
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf("patientPseudoId is required")
+	}
 
-resultsIterator, err := ctx.GetStub().GetStateByPartialCompositeKey(patientTimelineIndex, []string{patientPseudoId})
-if err != nil {
-return nil, err
-}
-defer resultsIterator.Close()
+	resultsIterator, err := ctx.GetStub().GetStateByPartialCompositeKey(patientTimelineIndex, []string{patientPseudoId})
+	if err != nil {
+		return nil, err
+	}
+	defer resultsIterator.Close()
 
-var receipts []*Receipt
+	var receipts []*Receipt
 
-for resultsIterator.HasNext() {
-queryResult, err := resultsIterator.Next()
-if err != nil {
-return nil, err
-}
+	for resultsIterator.HasNext() {
+		queryResult, err := resultsIterator.Next()
+		if err != nil {
+			return nil, err
+		}
 
-_, parts, err := ctx.GetStub().SplitCompositeKey(queryResult.Key)
-if err != nil {
-return nil, err
-}
-if len(parts) != 3 {
-return nil, fmt.Errorf("invalid composite key structure")
-}
+		_, parts, err := ctx.GetStub().SplitCompositeKey(queryResult.Key)
+		if err != nil {
+			return nil, err
+		}
+		if len(parts) != 3 {
+			return nil, fmt.Errorf("invalid composite key structure")
+		}
 
-id := parts[2]
-receipt, err := s.ReadReceipt(ctx, id)
-if err != nil {
-return nil, err
-}
-receipts = append(receipts, receipt)
-}
+		id := parts[2]
+		receipt, err := s.ReadReceipt(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		receipts = append(receipts, receipt)
+	}
 
-return receipts, nil
+	return receipts, nil
 }
 
 func main() {
-chaincode, err := contractapi.NewChaincode(&SmartContract{})
-if err != nil {
-panic(fmt.Sprintf("failed to create chaincode: %v", err))
-}
+	chaincode, err := contractapi.NewChaincode(&SmartContract{})
+	if err != nil {
+		panic(fmt.Sprintf("failed to create chaincode: %v", err))
+	}
 
-if err := chaincode.Start(); err != nil {
-panic(fmt.Sprintf("failed to start chaincode: %v", err))
-}
+	if err := chaincode.Start(); err != nil {
+		panic(fmt.Sprintf("failed to start chaincode: %v", err))
+	}
 }

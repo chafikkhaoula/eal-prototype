@@ -115,6 +115,7 @@ volumes:
 
 networks:
   eal-net:
+    name: eal_shared
     driver: bridge
   fabric-net:
     external: true

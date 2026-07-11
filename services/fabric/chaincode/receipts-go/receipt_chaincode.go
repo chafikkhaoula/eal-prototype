@@ -58,6 +58,31 @@ func parseBoolString(value string) bool {
 	return strings.EqualFold(value, "true")
 }
 
+func receiptDocType(eventType string) (string, error) {
+	switch eventType {
+	case "FHIR_VALIDATION", "PUBLISH":
+		return "PublishReceipt", nil
+
+	case "CONSENT_UPDATE", "CONSENT_REVOKE":
+		return "ConsentReceipt", nil
+
+	case "ACCESS_GRANTED", "ACCESS_DENIED":
+		return "AccessReceipt", nil
+
+	case "AUDIT_VIEW":
+		return "AuditReceipt", nil
+
+	case "CID_ANCHOR", "FILE_CID_ANCHOR", "CID_VERIFY":
+		return "IntegrityReceipt", nil
+
+	default:
+		return "", fmt.Errorf(
+			"unsupported receipt event type %s",
+			eventType,
+		)
+	}
+}
+
 func (s *SmartContract) GetActiveConsent(
 	ctx contractapi.TransactionContextInterface,
 	patientPseudoId string,
@@ -330,8 +355,13 @@ func (s *SmartContract) CreateReceipt(
 		return fmt.Errorf("receipt %s already exists", id)
 	}
 
+	docType, err := receiptDocType(eventType)
+	if err != nil {
+		return err
+	}
+
 	receipt := Receipt{
-		DocType:          "receipt",
+		DocType:          docType,
 		ID:               id,
 		PatientPseudoID:  patientPseudoId,
 		EventType:        eventType,

@@ -1,6 +1,21 @@
 import uuid
 from datetime import datetime, timezone
+
 from app.core.config import settings
+
+
+RECEIPT_TYPE_BY_EVENT = {
+    "FHIR_VALIDATION": "PublishReceipt",
+    "PUBLISH": "PublishReceipt",
+    "CONSENT_UPDATE": "ConsentReceipt",
+    "CONSENT_REVOKE": "ConsentReceipt",
+    "ACCESS_GRANTED": "AccessReceipt",
+    "ACCESS_DENIED": "AccessReceipt",
+    "AUDIT_VIEW": "AuditReceipt",
+    "CID_ANCHOR": "IntegrityReceipt",
+    "FILE_CID_ANCHOR": "IntegrityReceipt",
+    "CID_VERIFY": "IntegrityReceipt",
+}
 
 
 def now_utc_z() -> str:
@@ -10,6 +25,17 @@ def now_utc_z() -> str:
         .isoformat()
         .replace("+00:00", "Z")
     )
+
+
+def get_receipt_type(event_type: str) -> str:
+    receipt_type = RECEIPT_TYPE_BY_EVENT.get(event_type)
+
+    if receipt_type is None:
+        raise ValueError(
+            f"Unsupported receipt event type: {event_type}"
+        )
+
+    return receipt_type
 
 
 def normalize_receipt(
@@ -27,20 +53,39 @@ def normalize_receipt(
     valid_from: str = "",
     valid_until: str = "",
 ) -> dict:
-    if event_type in {"CID_ANCHOR", "FILE_CID_ANCHOR"} and not validation_passed:
-        raise ValueError("Invariant 1 violated: no anchor receipt without validation pass")
+    receipt_type = get_receipt_type(event_type)
+
+    if (
+        event_type in {"CID_ANCHOR", "FILE_CID_ANCHOR"}
+        and not validation_passed
+    ):
+        raise ValueError(
+            "Invariant 1 violated: "
+            "no anchor receipt without validation pass"
+        )
 
     if event_type == "CID_ANCHOR" and not bundle_cid:
-        raise ValueError("bundleCID is required for CID_ANCHOR")
+        raise ValueError(
+            "bundleCID is required for CID_ANCHOR"
+        )
 
     if event_type == "FILE_CID_ANCHOR" and not file_cid:
-        raise ValueError("fileCID is required for FILE_CID_ANCHOR")
+        raise ValueError(
+            "fileCID is required for FILE_CID_ANCHOR"
+        )
 
-    if event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"} and not decision:
-        raise ValueError("Invariant 2 preparation: access decisions must include a decision field")
+    if (
+        event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}
+        and not decision
+    ):
+        raise ValueError(
+            "Invariant 2 preparation: "
+            "access decisions must include a decision field"
+        )
 
     return {
         "id": str(uuid.uuid4()),
+        "receiptType": receipt_type,
         "patientPseudoId": patient_pseudo_id,
         "eventType": event_type,
         "bundleCID": bundle_cid,

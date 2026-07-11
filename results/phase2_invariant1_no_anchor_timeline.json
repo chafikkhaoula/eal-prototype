@@ -1,0 +1,9 @@
+{
+  "patientPseudoId": "phase2-invalid-patient-001",
+  "timeline": [],
+  "receiptCount": 0,
+  "cidAnchorCount": 0,
+  "integrityReceiptCount": 0,
+  "falseAnchorCount": 0,
+  "domainValidationRejected": true
+}

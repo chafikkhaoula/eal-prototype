@@ -559,9 +559,12 @@ async def run_access():
     samples = []
     success_count = 0
     error_count = 0
+    http_error_count = 0
+    transport_error_count = 0
     granted_count = 0
     denied_count = 0
     errors = []
+    transport_errors = []
     unmatched_responses = []
 
     scenario = SCENARIO or "granted"
@@ -620,10 +623,16 @@ async def run_access():
         for i, result in enumerate(results):
             if isinstance(result, Exception):
                 error_count += 1
-                errors.append(
+                transport_error_count += 1
+
+                transport_errors.append(
                     {
                         "iteration": i,
-                        "detail": repr(result),
+                        "exception_type": (
+                            type(result).__name__
+                        ),
+                        "detail": str(result),
+                        "representation": repr(result),
                     }
                 )
                 continue
@@ -675,6 +684,7 @@ async def run_access():
 
             else:
                 error_count += 1
+                http_error_count += 1
                 errors.append(
                     {
                         "iteration": i,
@@ -694,10 +704,16 @@ async def run_access():
         "scenario": scenario,
         "iterations": ITERATIONS,
         "clients": CLIENTS,
+        "attempted_count": ITERATIONS,
+        "response_count": len(samples),
         "granted_count": granted_count,
         "denied_count": denied_count,
         "success_count": success_count,
         "error_count": error_count,
+        "http_error_count": http_error_count,
+        "transport_error_count": (
+            transport_error_count
+        ),
     }
 
     result.update(
@@ -709,8 +725,38 @@ async def run_access():
         )
     )
 
+    attempted_rps = (
+        ITERATIONS / wall_seconds
+        if wall_seconds > 0
+        else 0.0
+    )
+
+    response_rps = (
+        len(samples) / wall_seconds
+        if wall_seconds > 0
+        else 0.0
+    )
+
+    successful_rps = (
+        success_count / wall_seconds
+        if wall_seconds > 0
+        else 0.0
+    )
+
+    result["completed_count"] = len(samples)
+    result["rps"] = round(response_rps, 3)
+    result["completed_rps"] = round(response_rps, 3)
+    result["attempted_rps"] = round(attempted_rps, 3)
+    result["response_rps"] = round(response_rps, 3)
+    result["successful_rps"] = round(successful_rps, 3)
+
     if errors:
-        result["errors"] = errors[:5]
+        result["http_errors"] = errors[:5]
+
+    if transport_errors:
+        result["transport_errors"] = (
+            transport_errors[:5]
+        )
 
     if unmatched_responses:
         result["unmatched_responses"] = (

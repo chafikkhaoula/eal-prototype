@@ -1,0 +1,190 @@
+001/100 missing_required_field   HTTP=422 rejected=True anchors=0
+002/100 missing_required_field   HTTP=422 rejected=True anchors=0
+003/100 missing_required_field   HTTP=422 rejected=True anchors=0
+004/100 missing_required_field   HTTP=422 rejected=True anchors=0
+005/100 missing_required_field   HTTP=422 rejected=True anchors=0
+006/100 missing_required_field   HTTP=422 rejected=True anchors=0
+007/100 missing_required_field   HTTP=422 rejected=True anchors=0
+008/100 missing_required_field   HTTP=422 rejected=True anchors=0
+009/100 missing_required_field   HTTP=422 rejected=True anchors=0
+010/100 missing_required_field   HTTP=422 rejected=True anchors=0
+011/100 missing_required_field   HTTP=422 rejected=True anchors=0
+012/100 missing_required_field   HTTP=422 rejected=True anchors=0
+013/100 missing_required_field   HTTP=422 rejected=True anchors=0
+014/100 missing_required_field   HTTP=422 rejected=True anchors=0
+015/100 missing_required_field   HTTP=422 rejected=True anchors=0
+016/100 missing_required_field   HTTP=422 rejected=True anchors=0
+017/100 missing_required_field   HTTP=422 rejected=True anchors=0
+018/100 missing_required_field   HTTP=422 rejected=True anchors=0
+019/100 missing_required_field   HTTP=422 rejected=True anchors=0
+020/100 missing_required_field   HTTP=422 rejected=True anchors=0
+021/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+022/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+023/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+024/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+025/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+026/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+027/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+028/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+029/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+030/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+031/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+032/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+033/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+034/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+035/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+036/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+037/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+038/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+039/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+040/100 invalid_value_range      HTTP=422 rejected=True anchors=0
+041/100 invalid_unit             HTTP=422 rejected=True anchors=0
+042/100 invalid_unit             HTTP=422 rejected=True anchors=0
+043/100 invalid_unit             HTTP=422 rejected=True anchors=0
+044/100 invalid_unit             HTTP=422 rejected=True anchors=0
+045/100 invalid_unit             HTTP=422 rejected=True anchors=0
+046/100 invalid_unit             HTTP=422 rejected=True anchors=0
+047/100 invalid_unit             HTTP=422 rejected=True anchors=0
+048/100 invalid_unit             HTTP=422 rejected=True anchors=0
+049/100 invalid_unit             HTTP=422 rejected=True anchors=0
+050/100 invalid_unit             HTTP=422 rejected=True anchors=0
+051/100 invalid_unit             HTTP=422 rejected=True anchors=0
+052/100 invalid_unit             HTTP=422 rejected=True anchors=0
+053/100 invalid_unit             HTTP=422 rejected=True anchors=0
+054/100 invalid_unit             HTTP=422 rejected=True anchors=0
+055/100 invalid_unit             HTTP=422 rejected=True anchors=0
+056/100 invalid_unit             HTTP=422 rejected=True anchors=0
+057/100 invalid_unit             HTTP=422 rejected=True anchors=0
+058/100 invalid_unit             HTTP=422 rejected=True anchors=0
+059/100 invalid_unit             HTTP=422 rejected=True anchors=0
+060/100 invalid_unit             HTTP=422 rejected=True anchors=0
+061/100 invalid_gender           HTTP=422 rejected=True anchors=0
+062/100 invalid_gender           HTTP=422 rejected=True anchors=0
+063/100 invalid_gender           HTTP=422 rejected=True anchors=0
+064/100 invalid_gender           HTTP=422 rejected=True anchors=0
+065/100 invalid_gender           HTTP=422 rejected=True anchors=0
+066/100 invalid_gender           HTTP=422 rejected=True anchors=0
+067/100 invalid_gender           HTTP=422 rejected=True anchors=0
+068/100 invalid_gender           HTTP=422 rejected=True anchors=0
+069/100 invalid_gender           HTTP=422 rejected=True anchors=0
+070/100 invalid_gender           HTTP=422 rejected=True anchors=0
+071/100 invalid_gender           HTTP=422 rejected=True anchors=0
+072/100 invalid_gender           HTTP=422 rejected=True anchors=0
+073/100 invalid_gender           HTTP=422 rejected=True anchors=0
+074/100 invalid_gender           HTTP=422 rejected=True anchors=0
+075/100 invalid_gender           HTTP=422 rejected=True anchors=0
+076/100 invalid_gender           HTTP=422 rejected=True anchors=0
+077/100 invalid_gender           HTTP=422 rejected=True anchors=0
+078/100 invalid_gender           HTTP=422 rejected=True anchors=0
+079/100 invalid_gender           HTTP=422 rejected=True anchors=0
+080/100 invalid_gender           HTTP=422 rejected=True anchors=0
+081/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+082/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+083/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+084/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+085/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+086/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+087/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+088/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+089/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+090/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+091/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+092/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+093/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+094/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+095/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+096/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+097/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+098/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+099/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+100/100 invalid_fhir_datetime    HTTP=400 rejected=True anchors=0
+
+results/invalid_publish_campaign_summary.json
+{
+  "experiment": "validation_before_anchoring_campaign",
+  "campaignVersion": "1.0",
+  "totalCases": 100,
+  "casesPerClass": 20,
+  "errorClassCount": 5,
+  "rejectedCount": 100,
+  "rejectionRatePercent": 100.0,
+  "totalReceiptCount": 0,
+  "cidAnchorCount": 0,
+  "integrityReceiptCount": 0,
+  "falseAnchorCount": 0,
+  "zeroFalseAnchorInvariantVerified": true,
+  "transportErrorCount": 0,
+  "classResults": [
+    {
+      "errorClass": "missing_required_field",
+      "caseCount": 20,
+      "rejectedCount": 20,
+      "rejectionRatePercent": 100.0,
+      "receiptCount": 0,
+      "cidAnchorCount": 0,
+      "integrityReceiptCount": 0,
+      "falseAnchorCount": 0,
+      "httpStatusCounts": {
+        "422": 20
+      },
+      "transportErrorCount": 0
+    },
+    {
+      "errorClass": "invalid_value_range",
+      "caseCount": 20,
+      "rejectedCount": 20,
+      "rejectionRatePercent": 100.0,
+      "receiptCount": 0,
+      "cidAnchorCount": 0,
+      "integrityReceiptCount": 0,
+      "falseAnchorCount": 0,
+      "httpStatusCounts": {
+        "422": 20
+      },
+      "transportErrorCount": 0
+    },
+    {
+      "errorClass": "invalid_unit",
+      "caseCount": 20,
+      "rejectedCount": 20,
+      "rejectionRatePercent": 100.0,
+      "receiptCount": 0,
+      "cidAnchorCount": 0,
+      "integrityReceiptCount": 0,
+      "falseAnchorCount": 0,
+      "httpStatusCounts": {
+        "422": 20
+      },
+      "transportErrorCount": 0
+    },
+    {
+      "errorClass": "invalid_gender",
+      "caseCount": 20,
+      "rejectedCount": 20,
+      "rejectionRatePercent": 100.0,
+      "receiptCount": 0,
+      "cidAnchorCount": 0,
+      "integrityReceiptCount": 0,
+      "falseAnchorCount": 0,
+      "httpStatusCounts": {
+        "422": 20
+      },
+      "transportErrorCount": 0
+    },
+    {
+      "errorClass": "invalid_fhir_datetime",
+      "caseCount": 20,
+      "rejectedCount": 20,
+      "rejectionRatePercent": 100.0,
+      "receiptCount": 0,
+      "cidAnchorCount": 0,
+      "integrityReceiptCount": 0,
+      "falseAnchorCount": 0,
+      "httpStatusCounts": {
+        "400": 20
+      },
+      "transportErrorCount": 0
+    }
+  ],
+  "rawCasesFile": "results/invalid_publish_campaign_cases.json"
+}

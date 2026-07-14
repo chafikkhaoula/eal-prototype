@@ -33,15 +33,16 @@
         "min": 2
       },
       {
-        "id": "Bundle.entry.request",
-        "path": "Bundle.entry.request",
-        "min": 1
-      },
-      {
         "id": "Bundle.entry.resource",
         "path": "Bundle.entry.resource",
         "min": 1
+      },
+      {
+        "id": "Bundle.entry.request",
+        "path": "Bundle.entry.request",
+        "min": 1
       }
     ]
-  }
+  },
+  "id": "eal-transaction-bundle"
 }

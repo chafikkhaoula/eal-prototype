@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 )
@@ -24,10 +26,13 @@ type Receipt struct {
 	BundleCID        string `json:"bundleCID"`
 	FileCID          string `json:"fileCID"`
 	Decision         string `json:"decision"`
+	Reason           string `json:"reason"`
 	RequestOrg       string `json:"requestOrg"`
 	ResourceType     string `json:"resourceType"`
 	Purpose          string `json:"purpose"`
 	PolicyVersion    string `json:"policyVersion"`
+	ValidFrom        string `json:"validFrom"`
+	ValidUntil       string `json:"validUntil"`
 	ProfileVersion   string `json:"profileVersion"`
 	ValidationPassed bool   `json:"validationPassed"`
 	TxTimestamp      string `json:"txTimestamp"`
@@ -302,6 +307,284 @@ func (s *SmartContract) RevokeConsent(
 	}
 
 	return &revoked, nil
+}
+
+func containsString(
+	values []string,
+	expected string,
+) bool {
+	for _, value := range values {
+		if value == expected {
+			return true
+		}
+	}
+
+	return false
+}
+
+func parseConsentTime(
+	value string,
+) (*time.Time, error) {
+	value = strings.TrimSpace(value)
+
+	if value == "" {
+		return nil, nil
+	}
+
+	layouts := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02T15:04:05",
+		"2006-01-02T15:04",
+		"2006-01-02",
+	}
+
+	for _, layout := range layouts {
+		parsed, err := time.Parse(
+			layout,
+			value,
+		)
+
+		if err == nil {
+			utcValue := parsed.UTC()
+			return &utcValue, nil
+		}
+	}
+
+	return nil, fmt.Errorf(
+		"invalid consent time value %s",
+		value,
+	)
+}
+
+func evaluateConsentPolicy(
+	policy *ConsentPolicy,
+	requestOrg string,
+	resourceType string,
+	purpose string,
+	now time.Time,
+) (string, string, string, error) {
+	if !policy.Enabled {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Policy disabled",
+			nil
+	}
+
+	validFrom, err := parseConsentTime(
+		policy.ValidFrom,
+	)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	validUntil, err := parseConsentTime(
+		policy.ValidUntil,
+	)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	if validFrom != nil &&
+		now.Before(*validFrom) {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Policy not yet active",
+			nil
+	}
+
+	if validUntil != nil &&
+		now.After(*validUntil) {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Policy expired",
+			nil
+	}
+
+	if len(policy.AllowedOrgs) > 0 &&
+		!containsString(
+			policy.AllowedOrgs,
+			requestOrg,
+		) {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Requesting organization not allowed",
+			nil
+	}
+
+	if len(policy.ResourceTypes) > 0 &&
+		!containsString(
+			policy.ResourceTypes,
+			resourceType,
+		) {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Resource type not allowed",
+			nil
+	}
+
+	if policy.Purpose != "" &&
+		purpose != policy.Purpose {
+		return "DENIED",
+			"ACCESS_DENIED",
+			"Purpose not allowed",
+			nil
+	}
+
+	return "GRANTED",
+		"ACCESS_GRANTED",
+		"Allowed by policy",
+		nil
+}
+
+func (s *SmartContract) EvaluateAccessAndCreateReceipt(
+	ctx contractapi.TransactionContextInterface,
+	id string,
+	patientPseudoId string,
+	requestOrg string,
+	resourceType string,
+	purpose string,
+	profileVersion string,
+) (*Receipt, error) {
+	if id == "" {
+		return nil, fmt.Errorf(
+			"id is required",
+		)
+	}
+
+	if patientPseudoId == "" {
+		return nil, fmt.Errorf(
+			"patientPseudoId is required",
+		)
+	}
+
+	if requestOrg == "" {
+		return nil, fmt.Errorf(
+			"requestOrg is required",
+		)
+	}
+
+	if resourceType == "" {
+		return nil, fmt.Errorf(
+			"resourceType is required",
+		)
+	}
+
+	if purpose == "" {
+		return nil, fmt.Errorf(
+			"purpose is required",
+		)
+	}
+
+	if profileVersion == "" {
+		return nil, fmt.Errorf(
+			"profileVersion is required",
+		)
+	}
+
+	exists, err := s.ReceiptExists(
+		ctx,
+		id,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if exists {
+		return nil, fmt.Errorf(
+			"receipt %s already exists",
+			id,
+		)
+	}
+
+	policy, err := s.GetActiveConsent(
+		ctx,
+		patientPseudoId,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	txTimestamp, err := ctx.GetStub().
+		GetTxTimestamp()
+	if err != nil {
+		return nil, err
+	}
+
+	evaluationTime := time.Unix(
+		txTimestamp.Seconds,
+		int64(txTimestamp.Nanos),
+	).UTC()
+
+	decision, eventType, reason, err :=
+		evaluateConsentPolicy(
+			policy,
+			requestOrg,
+			resourceType,
+			purpose,
+			evaluationTime,
+		)
+	if err != nil {
+		return nil, err
+	}
+
+	receipt := Receipt{
+		DocType:          "AccessReceipt",
+		ID:               id,
+		PatientPseudoID:  patientPseudoId,
+		EventType:        eventType,
+		BundleCID:        "",
+		FileCID:          "",
+		Decision:         decision,
+		Reason:           reason,
+		RequestOrg:       requestOrg,
+		ResourceType:     resourceType,
+		Purpose:          purpose,
+		PolicyVersion:    strconv.Itoa(policy.Version),
+		ValidFrom:        policy.ValidFrom,
+		ValidUntil:       policy.ValidUntil,
+		ProfileVersion:   profileVersion,
+		ValidationPassed: true,
+		TxTimestamp: evaluationTime.Format(
+			time.RFC3339Nano,
+		),
+	}
+
+	receiptJSON, err := json.Marshal(
+		receipt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ctx.GetStub().PutState(
+		receiptKey(id),
+		receiptJSON,
+	); err != nil {
+		return nil, err
+	}
+
+	indexKey, err := ctx.GetStub().
+		CreateCompositeKey(
+			patientTimelineIndex,
+			[]string{
+				patientPseudoId,
+				receipt.TxTimestamp,
+				id,
+			},
+		)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := ctx.GetStub().PutState(
+		indexKey,
+		[]byte{0},
+	); err != nil {
+		return nil, err
+	}
+
+	return &receipt, nil
 }
 
 func (s *SmartContract) ReceiptExists(ctx contractapi.TransactionContextInterface, id string) (bool, error) {

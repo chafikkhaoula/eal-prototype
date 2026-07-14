@@ -297,6 +297,45 @@ def create_consent_policy(
     )
 
 
+def read_receipt(
+    receipt_id: str,
+) -> dict[str, Any]:
+    output = fabric_client.query(
+        "ReadReceipt",
+        [receipt_id],
+    )
+
+    if not output:
+        raise RuntimeError(
+            f"Receipt {receipt_id} was not returned by Fabric"
+        )
+
+    return json.loads(output)
+
+
+def evaluate_access_and_create_receipt(
+    receipt_id: str,
+    patient_pseudo_id: str,
+    request_org: str,
+    resource_type: str,
+    purpose: str,
+    profile_version: str,
+) -> dict[str, Any]:
+    fabric_client.invoke(
+        "EvaluateAccessAndCreateReceipt",
+        [
+            receipt_id,
+            patient_pseudo_id,
+            request_org,
+            resource_type,
+            purpose,
+            profile_version,
+        ],
+    )
+
+    return read_receipt(receipt_id)
+
+
 def update_consent_policy(
     policy: dict[str, Any],
 ) -> str:

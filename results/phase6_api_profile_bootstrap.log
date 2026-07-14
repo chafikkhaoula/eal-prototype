@@ -1,0 +1,223 @@
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     172.23.0.1:49888 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56154 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42520 - "POST /consent HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40008 - "POST /consent/revoke HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42048 - "POST /access-request HTTP/1.1" 200 OK
+INFO:     172.23.0.1:52118 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:52132 - "POST /consent HTTP/1.1" 200 OK
+INFO:     172.23.0.1:53120 - "POST /access-request HTTP/1.1" 200 OK
+INFO:     172.23.0.1:53134 - "POST /consent/atomic-regression-1784039620/revoke HTTP/1.1" 404 Not Found
+INFO:     172.23.0.1:53142 - "POST /access-request HTTP/1.1" 200 OK
+INFO:     172.23.0.1:49028 - "POST /consent/revoke HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47800 - "POST /access-request HTTP/1.1" 200 OK
+INFO:     172.23.0.1:36034 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.23.0.1:59154 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38238 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38242 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38248 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38254 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38256 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38260 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38272 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38288 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38290 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38300 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38308 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38324 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38340 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38352 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38360 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38364 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38380 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38394 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38406 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38410 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38414 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38420 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38422 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38424 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38428 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38434 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38438 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38454 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38462 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38476 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38492 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38502 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38504 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38510 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38526 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38540 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38552 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38560 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38574 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38590 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38598 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38600 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38604 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38614 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38616 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38626 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38638 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38654 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38670 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38676 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38678 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38694 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38698 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38706 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38720 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38730 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38744 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38748 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38750 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38752 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38768 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38780 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38792 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38794 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:38802 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60746 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60748 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60760 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60776 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60786 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60788 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60790 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60802 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60816 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60820 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60830 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60846 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60848 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60862 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60872 - "POST /publish-event HTTP/1.1" 422 Unprocessable Entity
+INFO:     172.23.0.1:60884 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60894 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60898 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60902 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60906 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60918 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60930 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60946 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60956 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60968 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60984 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60998 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32770 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32780 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32786 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32790 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32802 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:32806 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:58108 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:58122 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:60966 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:60974 - "POST /publish-event HTTP/1.1" 400 Bad Request
+INFO:     172.23.0.1:44594 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44604 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:59700 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     172.23.0.1:36290 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42864 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42880 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:48720 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:48730 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:54280 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:54292 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:46182 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:55728 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:55732 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:58242 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:58254 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51678 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:53396 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50528 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:48678 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:53076 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:52282 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50440 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50442 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50458 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50464 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40538 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40546 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38392 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38408 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38424 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38428 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56816 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56828 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56844 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51710 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51722 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51738 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56988 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56996 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:57002 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51444 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51448 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51452 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:35412 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:35414 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:35428 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40074 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40084 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:40086 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:55320 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:55332 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:55334 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42046 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:42060 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:39950 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:39962 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56462 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56468 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56476 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44230 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44242 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56542 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56554 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56568 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51338 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:51348 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50834 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50840 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:50852 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:60584 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:60592 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38454 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38470 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38486 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47268 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47276 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47288 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47300 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:60322 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:60336 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:58714 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:58728 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:58744 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:45998 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:46010 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:46024 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38132 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:38148 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47610 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47614 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:47620 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:45048 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:45064 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:45080 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44598 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44600 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:44614 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56392 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56394 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56400 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:56408 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:36932 - "POST /publish-event HTTP/1.1" 200 OK
+INFO:     172.23.0.1:36946 - "POST /publish-event HTTP/1.1" 200 OK

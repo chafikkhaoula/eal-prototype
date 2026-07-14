@@ -61,9 +61,17 @@ services:
     depends_on:
       - hapi-fhir
       - ipfs
+    command:
+      - /bin/sh
+      - -c
+      - |
+          python /app-root/scripts/bootstrap/register_hapi_profile.py &&
+          exec uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
       API_PORT: "8000"
       HAPI_BASE_URL: http://hapi-fhir:8080/fhir
+      PROFILE_FILE: /app-root/docs/ig-lite/eal-transaction-bundle-profile.json
+      PROFILE_BOOTSTRAP_RESULTS_DIR: /app/data/profile-bootstrap
       IPFS_API_URL: http://ipfs:5001
       IPFS_GATEWAY_URL: http://localhost:8081
       PROFILE_URL: ${PROFILE_URL}
@@ -86,6 +94,7 @@ services:
     volumes:
       - api_data:/app/data
       - ../../scripts:/app-root/scripts:ro
+      - ../../docs/ig-lite:/app-root/docs/ig-lite:ro
       - ${FABRIC_SAMPLES_PATH}/bin:/fabric/bin:ro
       - ${FABRIC_SAMPLES_PATH}/config:/fabric/config:ro
       - ${FABRIC_SAMPLES_PATH}/test-network/organizations:/fabric/organizations:ro

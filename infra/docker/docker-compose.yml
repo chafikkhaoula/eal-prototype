@@ -65,6 +65,7 @@ services:
       - /bin/sh
       - -c
       - |
+          export PATH="/fabric/bin:$$PATH"
           python /app-root/scripts/bootstrap/register_hapi_profile.py &&
           exec uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
@@ -85,6 +86,7 @@ services:
       FABRIC_ENDORSING_PEERS: "peer0.org1.example.com:7051,peer0.org2.example.com:9051,peer0.org3.example.com:11051,peer0.org4.example.com:13051"
       FABRIC_ENDORSING_TLS_CERTS: "/fabric/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org3.example.com/peers/peer0.org3.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org4.example.com/peers/peer0.org4.example.com/tls/ca.crt"
       FABRIC_ORDERER_ADDRESS: orderer.example.com:7050
+      FABRIC_ORDERER_CA: ${FABRIC_ORDERER_CA}
       FABRIC_ORDERER_TLS_HOSTNAME: orderer.example.com
       FABRIC_CRYPTO_BASE: /fabric/organizations
       CONSENT_STORE_PATH: /app/data/consent_policies.json
@@ -97,7 +99,7 @@ services:
       - ../../docs/ig-lite:/app-root/docs/ig-lite:ro
       - ${FABRIC_SAMPLES_PATH}/bin:/fabric/bin:ro
       - ${FABRIC_SAMPLES_PATH}/config:/fabric/config:ro
-      - ${FABRIC_SAMPLES_PATH}/test-network/organizations:/fabric/organizations:ro
+      - ${FABRIC_ORGANIZATIONS_PATH}:/fabric/organizations:ro
     networks:
       - eal-net
       - fabric-net

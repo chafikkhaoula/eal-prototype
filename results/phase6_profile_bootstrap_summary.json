@@ -1,0 +1,19 @@
+{
+  "experiment": "reproducible_fhir_profile_bootstrap",
+  "startupVerification": {
+    "logFile": "results/phase6_api_profile_bootstrap.log",
+    "requiredMarkerCount": 8,
+    "missingMarkers": [],
+    "verified": true
+  },
+  "restartVerification": {
+    "logFile": "results/phase6_api_profile_bootstrap_restart.log",
+    "requiredMarkerCount": 8,
+    "missingMarkers": [],
+    "verified": true
+  },
+  "idempotentRegistrationVerified": true,
+  "profileInstallBehavior": "HTTP 200 on repeated PUT registration",
+  "profileExactMatchCount": 1,
+  "bootstrapBeforeApiStartupVerified": true
+}

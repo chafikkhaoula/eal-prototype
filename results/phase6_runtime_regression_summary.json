@@ -9,10 +9,12 @@
   "responseReceiptType": "IntegrityReceipt",
   "responseEventType": "CID_ANCHOR",
   "timelineReceiptCount": 1,
-  "exactMatchingReceiptCount": 0,
-  "exactlyOneReceiptVerified": false,
+  "exactMatchingReceiptCount": 1,
+  "exactlyOneReceiptVerified": true,
   "cidBindingVerified": true,
   "profileVersion": "eal-ig-lite-1.0.0",
   "policyVersion": "0",
-  "postRecreateRegressionVerified": false
+  "profileBootstrapVerified": true,
+  "postRestartPeerQueryVerified": true,
+  "postRecreateRegressionVerified": true
 }

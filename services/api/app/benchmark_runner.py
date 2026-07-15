@@ -420,15 +420,8 @@ async def run_consent():
         timeout=None,
     ) as client:
 
-        async def execute(i: int):
-            patient_id = (
-                "bench-consent-001"
-                if scenario
-                == "update_same_patient"
-                else f"bench-consent-{i:05d}"
-            )
-
-            payload = {
+        def consent_payload(patient_id: str, i: int) -> dict:
+            return {
                 "patientPseudoId": patient_id,
                 "allowedOrgs": (
                     ["org-A", "org-B"]
@@ -445,19 +438,52 @@ async def run_consent():
                     else "emergency"
                 ),
                 "enabled": True,
-                "validFrom": (
-                    "2026-04-06T00:00"
-                ),
-                "validUntil": (
-                    "2026-12-31T23:59"
-                ),
+                "validFrom": "2026-04-06T00:00",
+                "validUntil": "2026-12-31T23:59",
             }
+
+        if scenario == "revoke_unique_patients":
+            for i in range(ITERATIONS):
+                patient_id = (
+                    f"bench-consent-revoke-{i:05d}"
+                )
+
+                seed_response = await client.post(
+                    f"{API_BASE}/consent",
+                    headers=HEADERS,
+                    json=consent_payload(patient_id, i),
+                    timeout=None,
+                )
+
+                seed_response.raise_for_status()
+
+        async def execute(i: int):
+            if scenario == "revoke_unique_patients":
+                patient_id = (
+                    f"bench-consent-revoke-{i:05d}"
+                )
+
+                endpoint = f"{API_BASE}/consent/revoke"
+
+                payload = {
+                    "patientPseudoId": patient_id,
+                }
+
+            else:
+                patient_id = (
+                    "bench-consent-001"
+                    if scenario == "update_same_patient"
+                    else f"bench-consent-{i:05d}"
+                )
+
+                endpoint = f"{API_BASE}/consent"
+                payload = consent_payload(patient_id, i)
 
             return await run_limited(
                 semaphore,
                 lambda: timed_post(
                     client,
-                    f"{API_BASE}/consent",
+                    endpoint,
                     payload,
                 ),
             )

@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from itertools import combinations
 from typing import Any
 
 from app.core.config import settings
@@ -73,7 +74,9 @@ class FabricClient:
 
         return result.stdout.strip()
 
-    def _invoke_peer_args(self) -> list[str]:
+    def _endorsing_peer_pairs(
+        self,
+    ) -> list[tuple[str, str]]:
         peer_addresses = self._split_csv(
             settings.FABRIC_ENDORSING_PEERS
         )
@@ -88,12 +91,38 @@ class FabricClient:
                 "the same number of entries"
             )
 
+        peer_pairs = list(
+            zip(peer_addresses, tls_certs)
+        )
+
+        required = (
+            settings.FABRIC_REQUIRED_ENDORSERS
+        )
+
+        if required < 1:
+            raise RuntimeError(
+                "FABRIC_REQUIRED_ENDORSERS must be "
+                "at least 1"
+            )
+
+        if required > len(peer_pairs):
+            raise RuntimeError(
+                "FABRIC_REQUIRED_ENDORSERS exceeds "
+                "the configured endorsing peers"
+            )
+
+        return peer_pairs
+
+    @staticmethod
+    def _invoke_peer_args(
+        peer_pairs: tuple[
+            tuple[str, str],
+            ...
+        ],
+    ) -> list[str]:
         args: list[str] = []
 
-        for address, cert in zip(
-            peer_addresses,
-            tls_certs,
-        ):
+        for address, cert in peer_pairs:
             args.extend(
                 [
                     "--peerAddresses",
@@ -104,6 +133,23 @@ class FabricClient:
             )
 
         return args
+
+    @staticmethod
+    def _is_pre_submission_connectivity_error(
+        message: str,
+    ) -> bool:
+        normalized = message.lower()
+
+        return (
+            "error getting endorser client for invoke"
+            in normalized
+            or (
+                "endorser client failed to connect"
+                in normalized
+                and "failed to create new connection"
+                in normalized
+            )
+        )
 
     @staticmethod
     def _clean_query_output(output: str) -> str:
@@ -129,33 +175,76 @@ class FabricClient:
             separators=(",", ":"),
         )
 
-        args = [
-            "peer",
-            "chaincode",
-            "invoke",
-            "-o",
-            self.orderer_address,
-            "--ordererTLSHostnameOverride",
-            self.orderer_tls_hostname,
-            "--tls",
-            "--cafile",
-            self.orderer_ca,
-            "-C",
-            self.channel,
-            "-n",
-            self.chaincode,
-            *self._invoke_peer_args(),
-            "--waitForEvent",
-            "--waitForEventTimeout",
-            "30s",
-            "-c",
-            ctor,
-        ]
-
-        return self._run_peer_command(
-            args,
-            timeout=timeout,
+        peer_pairs = (
+            self._endorsing_peer_pairs()
         )
+        required_endorsers = (
+            settings.FABRIC_REQUIRED_ENDORSERS
+        )
+
+        attempted_subsets: list[list[str]] = []
+        last_connectivity_error: (
+            RuntimeError | None
+        ) = None
+
+        for selected_pairs in combinations(
+            peer_pairs,
+            required_endorsers,
+        ):
+            attempted_subsets.append(
+                [
+                    address
+                    for address, _ in selected_pairs
+                ]
+            )
+
+            args = [
+                "peer",
+                "chaincode",
+                "invoke",
+                "-o",
+                self.orderer_address,
+                "--ordererTLSHostnameOverride",
+                self.orderer_tls_hostname,
+                "--tls",
+                "--cafile",
+                self.orderer_ca,
+                "-C",
+                self.channel,
+                "-n",
+                self.chaincode,
+                *self._invoke_peer_args(
+                    selected_pairs
+                ),
+                "--waitForEvent",
+                "--waitForEventTimeout",
+                "30s",
+                "-c",
+                ctor,
+            ]
+
+            try:
+                return self._run_peer_command(
+                    args,
+                    timeout=timeout,
+                )
+            except RuntimeError as exc:
+                if not (
+                    self
+                    ._is_pre_submission_connectivity_error(
+                        str(exc)
+                    )
+                ):
+                    raise
+
+                last_connectivity_error = exc
+
+        raise RuntimeError(
+            "All eligible endorsement subsets "
+            "failed before transaction submission. "
+            f"attempted_subsets={attempted_subsets}; "
+            f"last_error={last_connectivity_error}"
+        ) from last_connectivity_error
 
     def query(
         self,

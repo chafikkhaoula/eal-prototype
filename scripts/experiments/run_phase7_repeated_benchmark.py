@@ -282,6 +282,16 @@ def collect_environment_metadata(
             "invoke_mode": (
                 "peer CLI with --waitForEvent"
             ),
+            "application_endorsement_policy": (
+                "MAJORITY: 3 of 4 organizations"
+            ),
+            "configured_endorsing_peers": 4,
+            "required_endorsers_per_invoke": 3,
+            "endorser_fallback": (
+                "alternate 3-peer subsets are retried "
+                "only for pre-submission endorser "
+                "connectivity failures"
+            ),
             "live_configuration_verified_on": (
                 "2026-07-15"
             ),

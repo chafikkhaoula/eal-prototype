@@ -85,6 +85,7 @@ services:
       FABRIC_PEER_ADDRESS: peer0.org1.example.com:7051
       FABRIC_ENDORSING_PEERS: "peer0.org1.example.com:7051,peer0.org2.example.com:9051,peer0.org3.example.com:11051,peer0.org4.example.com:13051"
       FABRIC_ENDORSING_TLS_CERTS: "/fabric/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org3.example.com/peers/peer0.org3.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org4.example.com/peers/peer0.org4.example.com/tls/ca.crt"
+      FABRIC_REQUIRED_ENDORSERS: "3"
       FABRIC_ORDERER_ADDRESS: orderer.example.com:7050
       FABRIC_ORDERER_CA: ${FABRIC_ORDERER_CA}
       FABRIC_ORDERER_TLS_HOSTNAME: orderer.example.com

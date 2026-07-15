@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     FABRIC_ENDORSING_PEERS: str = "peer0.org1.example.com:7051,peer0.org2.example.com:9051"
     FABRIC_ENDORSING_TLS_CERTS: str = "/fabric/organizations/peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt,/fabric/organizations/peerOrganizations/org2.example.com/peers/peer0.org2.example.com/tls/ca.crt"
+    FABRIC_REQUIRED_ENDORSERS: int = 3
 
     FABRIC_ORDERER_ADDRESS: str = "orderer.example.com:7050"
     FABRIC_ORDERER_TLS_HOSTNAME: str = "orderer.example.com"

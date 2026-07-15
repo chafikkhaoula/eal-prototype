@@ -280,7 +280,7 @@ def collect_environment_metadata(
             "absolute_max_bytes": 103809024,
             "preferred_max_bytes": 524288,
             "invoke_mode": (
-                "peer CLI with --waitForEvent"
+                "peer CLI submission followed by read-only ledger-state commit verification"
             ),
             "application_endorsement_policy": (
                 "MAJORITY: 3 of 4 organizations"
@@ -296,6 +296,16 @@ def collect_environment_metadata(
                 "read-only Fabric queries try the "
                 "configured peers sequentially only "
                 "after connectivity failures"
+            ),
+            "commit_verification": (
+                "each invoke is submitted once; "
+                "the expected receipt or consent "
+                "world-state value is then polled "
+                "through read-only queries"
+            ),
+            "post_submission_retry_policy": (
+                "invokes are never retried after "
+                "successful orderer submission"
             ),
             "live_configuration_verified_on": (
                 "2026-07-15"

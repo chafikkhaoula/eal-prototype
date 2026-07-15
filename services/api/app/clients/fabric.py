@@ -1,8 +1,9 @@
 import json
 import os
 import subprocess
+import time
 from itertools import combinations
-from typing import Any
+from typing import Any, Callable
 
 from app.core.config import settings
 
@@ -193,6 +194,59 @@ class FabricClient:
 
         return output.strip()
 
+    def wait_for_json_query(
+        self,
+        function_name: str,
+        arguments: list[str],
+        predicate: Callable[[Any], bool],
+        description: str,
+        timeout: float = 45.0,
+        poll_interval: float = 0.5,
+    ) -> Any:
+        deadline = time.monotonic() + timeout
+        last_error: RuntimeError | None = None
+
+        while True:
+            try:
+                output = self.query(
+                    function_name,
+                    arguments,
+                )
+
+                if output:
+                    value = json.loads(output)
+
+                    if predicate(value):
+                        return value
+            except RuntimeError as exc:
+                message = str(exc).lower()
+
+                retryable = (
+                    "does not exist" in message
+                    or "not found" in message
+                    or (
+                        "all configured query peers failed"
+                        in message
+                    )
+                )
+
+                if not retryable:
+                    raise
+
+                last_error = exc
+
+            if time.monotonic() >= deadline:
+                break
+
+            time.sleep(poll_interval)
+
+        raise RuntimeError(
+            "Fabric transaction was submitted, but "
+            "the expected committed state was not "
+            f"observed within {timeout:.1f}s: "
+            f"{description}; last_error={last_error}"
+        ) from last_error
+
     def invoke(
         self,
         function_name: str,
@@ -248,9 +302,6 @@ class FabricClient:
                 *self._invoke_peer_args(
                     selected_pairs
                 ),
-                "--waitForEvent",
-                "--waitForEventTimeout",
-                "30s",
                 "-c",
                 ctor,
             ]
@@ -346,10 +397,64 @@ class FabricClient:
 fabric_client = FabricClient()
 
 
+def _fabric_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+
+    return str(value).strip().lower() == "true"
+
+
+def _normalized_string_list(
+    values: Any,
+) -> list[str]:
+    if not isinstance(values, list):
+        return []
+
+    return sorted(
+        str(value)
+        for value in values
+    )
+
+
+def _consent_policy_matches(
+    stored: Any,
+    expected: dict[str, Any],
+) -> bool:
+    if not isinstance(stored, dict):
+        return False
+
+    return (
+        str(stored.get("patientPseudoId", ""))
+        == str(expected["patientPseudoId"])
+        and _normalized_string_list(
+            stored.get("allowedOrgs", [])
+        )
+        == _normalized_string_list(
+            expected["allowedOrgs"]
+        )
+        and _normalized_string_list(
+            stored.get("resourceTypes", [])
+        )
+        == _normalized_string_list(
+            expected["resourceTypes"]
+        )
+        and str(stored.get("purpose", ""))
+        == str(expected["purpose"])
+        and _fabric_bool(stored.get("enabled"))
+        == bool(expected.get("enabled", True))
+        and str(stored.get("validFrom") or "")
+        == str(expected.get("validFrom") or "")
+        and str(stored.get("validUntil") or "")
+        == str(expected.get("validUntil") or "")
+        and str(stored.get("updatedAt") or "")
+        == str(expected["updatedAt"])
+    )
+
+
 def create_receipt(
     receipt: dict[str, Any],
 ) -> str:
-    return fabric_client.invoke(
+    invoke_output = fabric_client.invoke(
         "CreateReceipt",
         [
             receipt["id"],
@@ -371,6 +476,21 @@ def create_receipt(
             receipt["txTimestamp"],
         ],
     )
+
+    fabric_client.wait_for_json_query(
+        "ReadReceipt",
+        [receipt["id"]],
+        predicate=lambda stored: (
+            isinstance(stored, dict)
+            and str(stored.get("id", ""))
+            == str(receipt["id"])
+        ),
+        description=(
+            f"receipt id={receipt['id']}"
+        ),
+    )
+
+    return invoke_output
 
 
 def get_patient_timeline(
@@ -426,7 +546,7 @@ def get_active_consent_policy(
 def create_consent_policy(
     policy: dict[str, Any],
 ) -> str:
-    return fabric_client.invoke(
+    invoke_output = fabric_client.invoke(
         "CreateConsent",
         [
             policy["patientPseudoId"],
@@ -449,6 +569,23 @@ def create_consent_policy(
             policy["updatedAt"],
         ],
     )
+
+    fabric_client.wait_for_json_query(
+        "GetActiveConsent",
+        [policy["patientPseudoId"]],
+        predicate=lambda stored: (
+            _consent_policy_matches(
+                stored,
+                policy,
+            )
+        ),
+        description=(
+            "created consent policy for patient "
+            f"{policy['patientPseudoId']}"
+        ),
+    )
+
+    return invoke_output
 
 
 def read_receipt(
@@ -487,13 +624,24 @@ def evaluate_access_and_create_receipt(
         ],
     )
 
-    return read_receipt(receipt_id)
+    return fabric_client.wait_for_json_query(
+        "ReadReceipt",
+        [receipt_id],
+        predicate=lambda stored: (
+            isinstance(stored, dict)
+            and str(stored.get("id", ""))
+            == str(receipt_id)
+        ),
+        description=(
+            f"access receipt id={receipt_id}"
+        ),
+    )
 
 
 def update_consent_policy(
     policy: dict[str, Any],
 ) -> str:
-    return fabric_client.invoke(
+    invoke_output = fabric_client.invoke(
         "UpdateConsent",
         [
             policy["patientPseudoId"],
@@ -517,15 +665,58 @@ def update_consent_policy(
         ],
     )
 
+    fabric_client.wait_for_json_query(
+        "GetActiveConsent",
+        [policy["patientPseudoId"]],
+        predicate=lambda stored: (
+            _consent_policy_matches(
+                stored,
+                policy,
+            )
+        ),
+        description=(
+            "updated consent policy for patient "
+            f"{policy['patientPseudoId']}"
+        ),
+    )
+
+    return invoke_output
+
 
 def revoke_consent_policy(
     patient_pseudo_id: str,
     updated_at: str,
 ) -> str:
-    return fabric_client.invoke(
+    invoke_output = fabric_client.invoke(
         "RevokeConsent",
         [
             patient_pseudo_id,
             updated_at,
         ],
     )
+
+    fabric_client.wait_for_json_query(
+        "GetActiveConsent",
+        [patient_pseudo_id],
+        predicate=lambda stored: (
+            isinstance(stored, dict)
+            and str(
+                stored.get(
+                    "patientPseudoId",
+                    "",
+                )
+            )
+            == str(patient_pseudo_id)
+            and not _fabric_bool(
+                stored.get("enabled")
+            )
+            and str(stored.get("updatedAt") or "")
+            == str(updated_at)
+        ),
+        description=(
+            "revoked consent policy for patient "
+            f"{patient_pseudo_id}"
+        ),
+    )
+
+    return invoke_output

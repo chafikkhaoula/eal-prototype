@@ -31,7 +31,11 @@ class FabricClient:
             if item.strip()
         ]
 
-    def _peer_env(self) -> dict[str, str]:
+    def _peer_env(
+        self,
+        peer_address: str | None = None,
+        peer_tls_cert: str | None = None,
+    ) -> dict[str, str]:
         env = os.environ.copy()
 
         env["PATH"] = f"/fabric/bin:{env.get('PATH', '')}"
@@ -41,13 +45,15 @@ class FabricClient:
         )
         env["CORE_PEER_LOCALMSPID"] = settings.FABRIC_MSP_ID
         env["CORE_PEER_TLS_ROOTCERT_FILE"] = (
-            settings.FABRIC_PEER_TLS_ROOTCERT_FILE
+            peer_tls_cert
+            or settings.FABRIC_PEER_TLS_ROOTCERT_FILE
         )
         env["CORE_PEER_MSPCONFIGPATH"] = (
             settings.FABRIC_ADMIN_MSP
         )
         env["CORE_PEER_ADDRESS"] = (
-            settings.FABRIC_PEER_ADDRESS
+            peer_address
+            or settings.FABRIC_PEER_ADDRESS
         )
 
         return env
@@ -56,10 +62,15 @@ class FabricClient:
         self,
         args: list[str],
         timeout: int = 120,
+        peer_address: str | None = None,
+        peer_tls_cert: str | None = None,
     ) -> str:
         result = subprocess.run(
             args,
-            env=self._peer_env(),
+            env=self._peer_env(
+                peer_address=peer_address,
+                peer_tls_cert=peer_tls_cert,
+            ),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -149,6 +160,27 @@ class FabricClient:
                 and "failed to create new connection"
                 in normalized
             )
+        )
+
+    @staticmethod
+    def _is_query_connectivity_error(
+        message: str,
+    ) -> bool:
+        normalized = message.lower()
+
+        indicators = (
+            "error getting endorser client for query",
+            "endorser client failed to connect",
+            "failed to create new connection",
+            "context deadline exceeded",
+            "client tls handshake failed",
+            "connection refused",
+            "no such host",
+        )
+
+        return any(
+            indicator in normalized
+            for indicator in indicators
         )
 
     @staticmethod
@@ -273,9 +305,42 @@ class FabricClient:
             ctor,
         ]
 
-        output = self._run_peer_command(args)
+        attempted_peers: list[str] = []
+        last_connectivity_error: (
+            RuntimeError | None
+        ) = None
 
-        return self._clean_query_output(output)
+        for peer_address, peer_tls_cert in (
+            self._endorsing_peer_pairs()
+        ):
+            attempted_peers.append(peer_address)
+
+            try:
+                output = self._run_peer_command(
+                    args,
+                    peer_address=peer_address,
+                    peer_tls_cert=peer_tls_cert,
+                )
+
+                return self._clean_query_output(
+                    output
+                )
+            except RuntimeError as exc:
+                if not (
+                    self._is_query_connectivity_error(
+                        str(exc)
+                    )
+                ):
+                    raise
+
+                last_connectivity_error = exc
+
+        raise RuntimeError(
+            "All configured query peers failed "
+            "with connectivity errors. "
+            f"attempted_peers={attempted_peers}; "
+            f"last_error={last_connectivity_error}"
+        ) from last_connectivity_error
 
 
 fabric_client = FabricClient()

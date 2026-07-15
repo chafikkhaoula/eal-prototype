@@ -292,6 +292,11 @@ def collect_environment_metadata(
                 "only for pre-submission endorser "
                 "connectivity failures"
             ),
+            "query_peer_fallback": (
+                "read-only Fabric queries try the "
+                "configured peers sequentially only "
+                "after connectivity failures"
+            ),
             "live_configuration_verified_on": (
                 "2026-07-15"
             ),

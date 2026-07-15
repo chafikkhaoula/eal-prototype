@@ -3,7 +3,9 @@
 import argparse
 import json
 import os
+import platform
 import statistics
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -116,6 +118,182 @@ def aggregate_metric(
         ),
         "min": round(min(values), 3),
         "max": round(max(values), 3),
+    }
+
+
+def capture_command(
+    command: list[str],
+    timeout: int = 30,
+) -> str | None:
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (
+        FileNotFoundError,
+        subprocess.SubprocessError,
+    ):
+        return None
+
+    if result.returncode != 0:
+        return None
+
+    value = result.stdout.strip()
+    return value or None
+
+
+def read_cpu_model() -> str | None:
+    cpuinfo = Path("/proc/cpuinfo")
+
+    if not cpuinfo.exists():
+        return platform.processor() or None
+
+    for line in cpuinfo.read_text(
+        errors="replace"
+    ).splitlines():
+        if line.lower().startswith("model name"):
+            return line.split(":", 1)[1].strip()
+
+    return platform.processor() or None
+
+
+def read_memory_total_bytes() -> int | None:
+    meminfo = Path("/proc/meminfo")
+
+    if not meminfo.exists():
+        return None
+
+    for line in meminfo.read_text(
+        errors="replace"
+    ).splitlines():
+        if line.startswith("MemTotal:"):
+            value_kib = int(line.split()[1])
+            return value_kib * 1024
+
+    return None
+
+
+def collect_environment_metadata(
+    api_base: str,
+) -> dict[str, Any]:
+    git_status = capture_command(
+        [
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+        ]
+    )
+
+    return {
+        "captured_at_utc": time.strftime(
+            "%Y-%m-%dT%H:%M:%SZ",
+            time.gmtime(),
+        ),
+        "measurement_boundary": {
+            "type": (
+                "client-observed HTTP round-trip"
+            ),
+            "start": (
+                "immediately before the benchmark "
+                "HTTP request"
+            ),
+            "end": (
+                "after the complete HTTP response "
+                "is received"
+            ),
+            "includes": [
+                "API request handling",
+                "workflow processing",
+                "synchronous Fabric commit waiting",
+                "HTTP response transfer",
+            ],
+            "excludes": [
+                "authentication login",
+                "workflow seed preparation",
+                "inter-run pause",
+                "orchestrator overhead",
+            ],
+        },
+        "code_revision": {
+            "git_commit": capture_command(
+                ["git", "rev-parse", "HEAD"]
+            ),
+            "git_branch": capture_command(
+                [
+                    "git",
+                    "rev-parse",
+                    "--abbrev-ref",
+                    "HEAD",
+                ]
+            ),
+            "git_dirty": bool(git_status),
+        },
+        "host": {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python_version": (
+                platform.python_version()
+            ),
+            "logical_cpu_count": os.cpu_count(),
+            "cpu_model": read_cpu_model(),
+            "memory_total_bytes": (
+                read_memory_total_bytes()
+            ),
+        },
+        "api_runtime": {
+            "api_base": api_base,
+            "container_name": "eal-api",
+            "container_image_id": capture_command(
+                [
+                    "docker",
+                    "inspect",
+                    "eal-api",
+                    "--format",
+                    "{{.Image}}",
+                ]
+            ),
+            "container_started_at": capture_command(
+                [
+                    "docker",
+                    "inspect",
+                    "eal-api",
+                    "--format",
+                    "{{.State.StartedAt}}",
+                ]
+            ),
+            "server": (
+                "Uvicorn single process with "
+                "blocking Fabric calls offloaded "
+                "to the Starlette thread pool"
+            ),
+        },
+        "fabric": {
+            "channel": "mychannel",
+            "chaincode": "receipts",
+            "batch_timeout": "2s",
+            "max_message_count": 10,
+            "absolute_max_bytes": 103809024,
+            "preferred_max_bytes": 524288,
+            "invoke_mode": (
+                "peer CLI with --waitForEvent"
+            ),
+            "live_configuration_verified_on": (
+                "2026-07-15"
+            ),
+        },
+        "protocol": {
+            "load_model": (
+                "closed-loop concurrent HTTP clients"
+            ),
+            "reported_variability": (
+                "sample standard deviation across runs"
+            ),
+        },
     }
 
 
@@ -243,6 +421,24 @@ def main() -> None:
         args.password,
     )
 
+    environment_metadata = (
+        collect_environment_metadata(
+            args.api_base,
+        )
+    )
+
+    metadata_path = (
+        output_directory / "metadata.json"
+    )
+
+    metadata_path.write_text(
+        json.dumps(
+            environment_metadata,
+            indent=2,
+        )
+        + "\n"
+    )
+
     runs: list[dict[str, Any]] = []
 
     benchmark_payload = {
@@ -299,6 +495,10 @@ def main() -> None:
 
         result["run_number"] = run_number
         result["campaign_id"] = campaign_id
+        result["environment_metadata"] = (
+            environment_metadata
+        )
+        result["metadata_file"] = "metadata.json"
         result["orchestrator_wall_seconds"] = round(
             orchestrator_wall_seconds,
             3,
@@ -432,6 +632,10 @@ def main() -> None:
         ),
         "campaign_id": campaign_id,
         "configuration": benchmark_payload,
+        "environment_metadata": (
+            environment_metadata
+        ),
+        "metadata_file": "metadata.json",
         "repeats": args.repeats,
         "total_attempts": total_attempts,
         "total_successes": total_successes,

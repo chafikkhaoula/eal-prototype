@@ -1,4 +1,5 @@
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from app.clients.hapi import submit_transaction_bundle, validate_bundle
 from app.clients.ipfs import add_file_bytes, add_json
 from app.services.bundle_builder import build_publish_document_bundle
@@ -101,14 +102,16 @@ async def publish_document(
     bundle_result = await add_json(bundle)
     bundle_cid = bundle_result.get("Hash")
 
-    file_receipt = write_file_anchor(
+    file_receipt = await run_in_threadpool(
+        write_file_anchor,
         patient_pseudo_id=patientPseudoId,
         file_cid=file_cid,
         resource_type="DocumentReference",
         purpose=purpose,
     )
 
-    bundle_receipt = write_bundle_anchor(
+    bundle_receipt = await run_in_threadpool(
+        write_bundle_anchor,
         patient_pseudo_id=patientPseudoId,
         bundle_cid=bundle_cid,
         resource_type="DocumentReference",

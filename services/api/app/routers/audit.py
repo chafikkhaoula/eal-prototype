@@ -1,5 +1,6 @@
 from collections import defaultdict
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 from app.clients.fabric import get_patient_timeline
 from app.clients.ipfs import gateway_url_for_cid
 
@@ -214,7 +215,10 @@ async def audit(patientPseudoId: str, request: Request):
     payload = getattr(request.state, "user", {}) or {}
     role = payload.get("role", "user")
 
-    receipts = get_patient_timeline(patientPseudoId)
+    receipts = await run_in_threadpool(
+        get_patient_timeline,
+        patientPseudoId,
+    )
     receipts = sorted(receipts, key=lambda x: x.get("txTimestamp", ""))
 
     timeline = [timeline_item(r, role, idx + 1) for idx, r in enumerate(receipts)]

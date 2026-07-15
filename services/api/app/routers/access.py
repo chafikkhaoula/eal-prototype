@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from app.clients.fabric import (
@@ -58,7 +59,8 @@ async def access_request(
     receipt_id = str(uuid.uuid4())
 
     try:
-        receipt = evaluate_access_and_create_receipt(
+        receipt = await run_in_threadpool(
+            evaluate_access_and_create_receipt,
             receipt_id=receipt_id,
             patient_pseudo_id=payload.patientPseudoId,
             request_org=payload.requestOrg,

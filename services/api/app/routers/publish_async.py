@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+from starlette.concurrency import run_in_threadpool
 from app.models.publish import PublishObservationRequest
 from app.services.bundle_builder import build_publish_observation_bundle
 from app.clients.hapi import validate_bundle, submit_transaction_bundle
@@ -52,7 +53,10 @@ async def publish_event_async(payload: PublishObservationRequest):
     queued_receipt = normalize_receipt(
         patient_pseudo_id=payload.patientPseudoId,
         event_type="CID_ANCHOR",
-        policy_version=_policy_version_for_patient(payload.patientPseudoId),
+        policy_version=await run_in_threadpool(
+            _policy_version_for_patient,
+            payload.patientPseudoId,
+        ),
         validation_passed=True,
         bundle_cid=bundle_cid,
         resource_type="Observation",
@@ -78,7 +82,10 @@ async def publish_event_async(payload: PublishObservationRequest):
 
 @router.post("/flush")
 async def flush():
-    result = flush_queue(create_receipt)
+    result = await run_in_threadpool(
+        flush_queue,
+        create_receipt,
+    )
     return {
         "status": "ok",
         "mode": "flush",

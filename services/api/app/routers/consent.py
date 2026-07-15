@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from app.clients.fabric import create_receipt
@@ -31,7 +32,10 @@ async def set_consent(payload: ConsentRequest):
         )
 
     try:
-        policy = upsert_consent_policy(payload.model_dump())
+        policy = await run_in_threadpool(
+            upsert_consent_policy,
+            payload.model_dump(),
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -55,7 +59,10 @@ async def set_consent(payload: ConsentRequest):
         valid_until=policy.get("validUntil", "") or "",
     )
 
-    fabric_result = create_receipt(receipt)
+    fabric_result = await run_in_threadpool(
+        create_receipt,
+        receipt,
+    )
 
     return {
         "status": "ok",
@@ -80,7 +87,10 @@ async def revoke_patient_consent(
     payload: ConsentRevokeRequest,
 ):
     try:
-        policy = revoke_consent(payload.patientPseudoId)
+        policy = await run_in_threadpool(
+            revoke_consent,
+            payload.patientPseudoId,
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -104,7 +114,10 @@ async def revoke_patient_consent(
         valid_until=policy.get("validUntil", "") or "",
     )
 
-    fabric_result = create_receipt(receipt)
+    fabric_result = await run_in_threadpool(
+        create_receipt,
+        receipt,
+    )
 
     return {
         "status": "ok",

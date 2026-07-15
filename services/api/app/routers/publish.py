@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+from starlette.concurrency import run_in_threadpool
 from app.models.publish import PublishObservationRequest
 from app.services.bundle_builder import build_publish_observation_bundle
 from app.clients.hapi import validate_bundle, submit_transaction_bundle
@@ -38,7 +39,8 @@ async def publish_event(payload: PublishObservationRequest):
     ipfs_result = await add_json(bundle)
     bundle_cid = ipfs_result.get("Hash")
 
-    receipt = write_bundle_anchor(
+    receipt = await run_in_threadpool(
+        write_bundle_anchor,
         patient_pseudo_id=payload.patientPseudoId,
         bundle_cid=bundle_cid,
         resource_type="Observation",

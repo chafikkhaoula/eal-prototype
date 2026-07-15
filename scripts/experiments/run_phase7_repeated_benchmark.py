@@ -392,8 +392,19 @@ def main() -> None:
                 metric_name
             ] = metric_summary
 
+    completion_rate_pct = round(
+        (
+            total_successes
+            / total_attempts
+            * 100.0
+        )
+        if total_attempts
+        else 0.0,
+        3,
+    )
+
     expected_decision_count = None
-    decision_accuracy_pct = None
+    decision_correctness_pct = None
 
     if args.workflow == "access":
         if args.scenario == "granted":
@@ -401,15 +412,16 @@ def main() -> None:
         elif args.scenario == "denied":
             expected_decision_count = total_denied
 
-        if expected_decision_count is not None:
-            decision_accuracy_pct = round(
+        if (
+            expected_decision_count is not None
+            and total_successes
+        ):
+            decision_correctness_pct = round(
                 (
                     expected_decision_count
-                    / total_attempts
+                    / total_successes
                     * 100.0
-                )
-                if total_attempts
-                else 0.0,
+                ),
                 3,
             )
 
@@ -428,20 +440,19 @@ def main() -> None:
             total_transport_errors
         ),
         "total_http_errors": total_http_errors,
-        "success_rate_pct": round(
-            (
-                total_successes
-                / total_attempts
-                * 100.0
-            )
-            if total_attempts
-            else 0.0,
-            3,
+        "completion_rate_pct": (
+            completion_rate_pct
+        ),
+        "success_rate_pct": (
+            completion_rate_pct
         ),
         "granted_count": total_granted,
         "denied_count": total_denied,
+        "decision_correctness_pct": (
+            decision_correctness_pct
+        ),
         "decision_accuracy_pct": (
-            decision_accuracy_pct
+            decision_correctness_pct
         ),
         "aggregate_metrics": aggregate_metrics,
         "run_files": [
@@ -455,8 +466,8 @@ def main() -> None:
             total_successes == total_attempts
             and total_errors == 0
             and (
-                decision_accuracy_pct is None
-                or decision_accuracy_pct == 100.0
+                decision_correctness_pct is None
+                or decision_correctness_pct == 100.0
             )
         ),
     }

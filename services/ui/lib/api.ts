@@ -1,155 +1,268 @@
-const API_BASE = "/backend";
+import { clearEalSession, getAuthToken } from "./auth";
 
-export { API_BASE };
+const RAW_API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "/backend";
 
-type StoredSession = {
-  token?: string;
-  username?: string;
-  role?: string;
-  allowedPages?: string[];
-};
+export const API_BASE = RAW_API_BASE.replace(/\/$/, "");
 
-function safeJsonParse<T>(raw: string): T | null {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
+export class AuthenticationError extends Error {
+  constructor(message = "Authentication required") {
+    super(message);
+    this.name = "AuthenticationError";
   }
 }
 
-function normalizeToken(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+function clearAllAuthentication(): void {
+  clearEalSession();
 
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-
-  if (trimmed.startsWith("Bearer ")) {
-    return trimmed.slice("Bearer ".length).trim();
+  if (typeof window === "undefined") {
+    return;
   }
 
-  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    const parsed = safeJsonParse<string>(trimmed);
-    if (typeof parsed === "string" && parsed.trim()) {
-      return parsed.trim();
-    }
+  window.localStorage.removeItem("eal_session");
+  window.sessionStorage.removeItem("eal_session");
+
+  window.localStorage.removeItem("token");
+  window.sessionStorage.removeItem("token");
+
+  window.localStorage.removeItem("access_token");
+  window.sessionStorage.removeItem("access_token");
+
+  window.localStorage.removeItem("accessToken");
+  window.sessionStorage.removeItem("accessToken");
+
+  window.localStorage.removeItem("authToken");
+  window.sessionStorage.removeItem("authToken");
+}
+
+function buildUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
   }
 
-  return trimmed;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE}${normalizedPath}`;
 }
 
-function getStoredSession(): StoredSession | null {
-  if (typeof window === "undefined") return null;
-
-  const raw = localStorage.getItem("eal_session") || sessionStorage.getItem("eal_session");
-  if (!raw) return null;
-
-  return safeJsonParse<StoredSession>(raw);
-}
-
-function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-
-  // 1) Prefer the structured session used by the app
-  const session = getStoredSession();
-  const sessionToken = normalizeToken(session?.token);
-  if (sessionToken) return sessionToken;
-
-  // 2) Fallback to raw token key
-  const rawToken =
-    localStorage.getItem("token") ||
-    sessionStorage.getItem("token") ||
-    localStorage.getItem("authToken") ||
-    sessionStorage.getItem("authToken") ||
-    localStorage.getItem("accessToken") ||
-    sessionStorage.getItem("accessToken");
-
-  const normalized = rawToken ? normalizeToken(rawToken) : null;
-  if (normalized) return normalized;
-
-  return null;
-}
-
-async function parseResponse(response: Response) {
+async function parseResponse(response: Response): Promise<unknown> {
   const text = await response.text();
-  if (!text) return {};
+
+  if (!text) {
+    return {};
+  }
 
   try {
     return JSON.parse(text);
   } catch {
-    return { raw: text };
+    return { detail: text };
   }
 }
 
-function buildAuthHeaders(skipAuth = false): HeadersInit {
-  const headers: HeadersInit = {};
+function getErrorMessage(data: unknown, status: number): string {
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "detail" in data
+  ) {
+    const detail = (data as { detail?: unknown }).detail;
 
-  if (skipAuth) return headers;
+    if (typeof detail === "string") {
+      return detail;
+    }
 
-  const token = getStoredToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+    return JSON.stringify(detail);
   }
 
-  return headers;
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "message" in data
+  ) {
+    return String((data as { message?: unknown }).message);
+  }
+
+  return `Request failed with HTTP ${status}`;
 }
 
-export async function apiGet(path: string) {
-  const response = await fetch(`${API_BASE}${path}`, {
+export async function authenticatedFetch(
+  path: string,
+  options: RequestInit = {}
+): Promise<Response> {
+  const token = getAuthToken();
+
+  if (!token) {
+    clearAllAuthentication();
+    throw new AuthenticationError(
+      "Missing authentication token. Please sign in again."
+    );
+  }
+
+  const headers = new Headers(options.headers);
+
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+
+  const isFormData =
+    typeof FormData !== "undefined" &&
+    options.body instanceof FormData;
+
+  /*
+   * Do not set Content-Type manually for FormData.
+   * The browser must generate the multipart boundary.
+   */
+  if (
+    !headers.has("Content-Type") &&
+    options.body !== undefined &&
+    !isFormData
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(buildUrl(path), {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    clearAllAuthentication();
+    throw new AuthenticationError(
+      "Your session has expired. Please sign in again."
+    );
+  }
+
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const response = await authenticatedFetch(path, options);
+  const data = await parseResponse(response);
+
+  if (!response.ok) {
+    throw new Error(getErrorMessage(data, response.status));
+  }
+
+  return data as T;
+}
+
+export async function apiGet<T = unknown>(
+  path: string
+): Promise<T> {
+  return apiRequest<T>(path, {
     method: "GET",
-    cache: "no-store",
-    headers: buildAuthHeaders(),
   });
-
-  const data = await parseResponse(response);
-
-  if (!response.ok) {
-    throw new Error(
-      typeof data === "object" ? JSON.stringify(data) : "Request failed"
-    );
-  }
-
-  return data;
 }
 
-export async function apiPost(path: string, body: unknown) {
-  const skipAuth = path === "/auth/login";
-
-  const response = await fetch(`${API_BASE}${path}`, {
+export async function apiPost<T = unknown>(
+  path: string,
+  payload?: unknown
+): Promise<T> {
+  return apiRequest<T>(path, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...buildAuthHeaders(skipAuth),
-    },
-    body: JSON.stringify(body),
+    body:
+      payload === undefined
+        ? undefined
+        : JSON.stringify(payload),
   });
-
-  const data = await parseResponse(response);
-
-  if (!response.ok) {
-    throw new Error(
-      typeof data === "object" ? JSON.stringify(data) : "Request failed"
-    );
-  }
-
-  return data;
 }
 
-export async function apiPostForm(path: string, formData: FormData) {
-  const response = await fetch(`${API_BASE}${path}`, {
+export async function apiPostForm<T = unknown>(
+  path: string,
+  formData: FormData
+): Promise<T> {
+  return apiRequest<T>(path, {
     method: "POST",
-    headers: buildAuthHeaders(),
     body: formData,
   });
+}
+
+export async function apiPut<T = unknown>(
+  path: string,
+  payload?: unknown
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "PUT",
+    body:
+      payload === undefined
+        ? undefined
+        : JSON.stringify(payload),
+  });
+}
+
+export async function apiPatch<T = unknown>(
+  path: string,
+  payload?: unknown
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "PATCH",
+    body:
+      payload === undefined
+        ? undefined
+        : JSON.stringify(payload),
+  });
+}
+
+export async function apiDelete<T = unknown>(
+  path: string
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: "DELETE",
+  });
+}
+
+export async function publicFetch(
+  path: string,
+  options: RequestInit = {}
+): Promise<Response> {
+  const headers = new Headers(options.headers);
+
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+
+  const isFormData =
+    typeof FormData !== "undefined" &&
+    options.body instanceof FormData;
+
+  if (
+    !headers.has("Content-Type") &&
+    options.body !== undefined &&
+    !isFormData
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  return fetch(buildUrl(path), {
+    ...options,
+    headers,
+  });
+}
+
+export async function apiPostPublic<T = unknown>(
+  path: string,
+  payload?: unknown
+): Promise<T> {
+  const response = await publicFetch(path, {
+    method: "POST",
+    body:
+      payload === undefined
+        ? undefined
+        : JSON.stringify(payload),
+  });
 
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(
-      typeof data === "object" ? JSON.stringify(data) : "Request failed"
-    );
+    throw new Error(getErrorMessage(data, response.status));
   }
 
-  return data;
+  return data as T;
 }
 
-export { getStoredSession, getStoredToken };

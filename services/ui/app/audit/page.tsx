@@ -258,8 +258,8 @@ export default function AuditPage() {
 </html>`.trim();
 
     downloadFile(
-      `audit_traceability_report_${data.patientPseudoId}.html,
-      html`,
+      `audit_traceability_report_${data.patientPseudoId}.html`,
+      html,
       "text/html;charset=utf-8"
     );
   }

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { apiPost } from "../../lib/api";
+import { apiPostPublic } from "../../lib/api";
 import { getDefaultPath, saveStoredSession, type SessionData } from "../../lib/session";
 
 const DEMO_USERS = [
@@ -28,7 +28,7 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const data = await apiPost("/auth/login", {
+      const data = await apiPostPublic<{ token: string; user: any }>("/auth/login", {
         username,
         password,
       });

@@ -52,7 +52,7 @@ async def publish_event_async(payload: PublishObservationRequest):
 
     queued_receipt = normalize_receipt(
         patient_pseudo_id=payload.patientPseudoId,
-        event_type="CID_ANCHOR",
+        event_type="PUBLISH",
         policy_version=await run_in_threadpool(
             _policy_version_for_patient,
             payload.patientPseudoId,

@@ -643,6 +643,25 @@ func (s *SmartContract) CreateReceipt(
 		return err
 	}
 
+	parsedValidationPassed := parseBoolString(
+		validationPassed,
+	)
+
+	if eventType == "PUBLISH" {
+		if !parsedValidationPassed {
+			return fmt.Errorf(
+				"PUBLISH requires successful FHIR validation",
+			)
+		}
+
+		if strings.TrimSpace(bundleCID) == "" &&
+			strings.TrimSpace(fileCID) == "" {
+			return fmt.Errorf(
+				"PUBLISH requires bundleCID or fileCID",
+			)
+		}
+	}
+
 	receipt := Receipt{
 		DocType:          docType,
 		ID:               id,
@@ -656,7 +675,7 @@ func (s *SmartContract) CreateReceipt(
 		Purpose:          purpose,
 		PolicyVersion:    policyVersion,
 		ProfileVersion:   profileVersion,
-		ValidationPassed: parseBoolString(validationPassed),
+		ValidationPassed: parsedValidationPassed,
 		TxTimestamp:      txTimestamp,
 	}
 

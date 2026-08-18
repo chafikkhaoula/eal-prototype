@@ -55,6 +55,17 @@ def normalize_receipt(
 ) -> dict:
     receipt_type = get_receipt_type(event_type)
 
+    if event_type == "PUBLISH":
+        if not validation_passed:
+            raise ValueError(
+                "PublishReceipt requires successful FHIR validation"
+            )
+
+        if not bundle_cid and not file_cid:
+            raise ValueError(
+                "PublishReceipt requires bundleCID or fileCID"
+            )
+
     if (
         event_type in {"CID_ANCHOR", "FILE_CID_ANCHOR"}
         and not validation_passed

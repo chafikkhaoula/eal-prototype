@@ -19,7 +19,7 @@ def write_bundle_anchor(
 ) -> dict:
     receipt = normalize_receipt(
         patient_pseudo_id=patient_pseudo_id,
-        event_type="CID_ANCHOR",
+        event_type="PUBLISH",
         policy_version=_policy_version_for_patient(patient_pseudo_id),
         validation_passed=True,
         bundle_cid=bundle_cid,
@@ -39,7 +39,7 @@ def write_file_anchor(
 ) -> dict:
     receipt = normalize_receipt(
         patient_pseudo_id=patient_pseudo_id,
-        event_type="FILE_CID_ANCHOR",
+        event_type="PUBLISH",
         policy_version=_policy_version_for_patient(patient_pseudo_id),
         validation_passed=True,
         file_cid=file_cid,

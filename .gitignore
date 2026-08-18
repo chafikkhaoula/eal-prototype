@@ -37,3 +37,8 @@ services/ui/app/**/*.backup-*
 # Local benchmark archives
 /phase7-*.tar.gz
 /phase7-*.tar.gz.sha256
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/

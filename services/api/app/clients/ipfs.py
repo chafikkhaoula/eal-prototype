@@ -36,6 +36,42 @@ async def add_file_bytes(filename: str, content_type: str, content: bytes) -> di
         return response.json()
 
 
+async def compute_cid_for_bytes(content: bytes) -> str:
+    """Recompute a UnixFS CID without storing or pinning the content."""
+    url = f"{settings.IPFS_API_URL}/api/v0/add"
+
+    files = {
+        "file": (
+            "verification.bin",
+            content,
+            "application/octet-stream",
+        )
+    }
+
+    params = {
+        "only-hash": "true",
+        "pin": "false",
+    }
+
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        response = await client.post(
+            url,
+            params=params,
+            files=files,
+        )
+        response.raise_for_status()
+        result = response.json()
+
+    computed_cid = result.get("Hash")
+
+    if not isinstance(computed_cid, str) or not computed_cid:
+        raise ValueError(
+            "IPFS did not return a valid recomputed CID"
+        )
+
+    return computed_cid
+
+
 async def stat_cid(cid: str) -> dict:
     url = f"{settings.IPFS_API_URL}/api/v0/block/stat"
     async with httpx.AsyncClient(timeout=30.0) as client:

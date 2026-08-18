@@ -4,7 +4,12 @@ from typing import Any
 import httpx
 from fastapi import APIRouter
 
-from app.clients.ipfs import cat_cid, stat_cid, gateway_url_for_cid
+from app.clients.ipfs import (
+    cat_cid,
+    compute_cid_for_bytes,
+    gateway_url_for_cid,
+    stat_cid,
+)
 
 router = APIRouter()
 
@@ -75,18 +80,34 @@ def _summarize_bundle(data: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/verify-cid/{cid}")
 async def verify_cid(cid: str):
+    stat_succeeded = False
+
     try:
         stat = await stat_cid(cid)
+        stat_succeeded = True
+
+        content = await cat_cid(cid)
+        computed_cid = await compute_cid_for_bytes(content)
+
+        integrity_verified = computed_cid == cid
+
         return {
             "cid": cid,
+            "recordedCid": cid,
+            "computedCid": computed_cid,
             "exists": True,
+            "integrityVerified": integrity_verified,
+            "verificationStatus": (
+                "MATCH" if integrity_verified else "MISMATCH"
+            ),
             "key": stat.get("Key"),
             "size": stat.get("Size"),
+            "contentSize": len(content),
             "gatewayUrl": gateway_url_for_cid(cid),
             "rpcChecked": True,
         }
+
     except httpx.HTTPStatusError as e:
-        detail = ""
         try:
             detail = e.response.text
         except Exception:
@@ -94,8 +115,25 @@ async def verify_cid(cid: str):
 
         return {
             "cid": cid,
-            "exists": False,
+            "recordedCid": cid,
+            "computedCid": None,
+            "exists": stat_succeeded,
+            "integrityVerified": False,
+            "verificationStatus": "UNAVAILABLE",
             "error": detail,
+            "gatewayUrl": gateway_url_for_cid(cid),
+            "rpcChecked": True,
+        }
+
+    except (httpx.RequestError, ValueError) as e:
+        return {
+            "cid": cid,
+            "recordedCid": cid,
+            "computedCid": None,
+            "exists": stat_succeeded,
+            "integrityVerified": False,
+            "verificationStatus": "ERROR",
+            "error": str(e),
             "gatewayUrl": gateway_url_for_cid(cid),
             "rpcChecked": True,
         }

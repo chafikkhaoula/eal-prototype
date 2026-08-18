@@ -1,1 +1,0 @@
-{"docType":"consentPolicy","patientPseudoId":"phase1-smoke-patient-001","allowedOrgs":["ORG_A"],"resourceTypes":["Observation"],"purpose":"treatment","enabled":false,"validFrom":"","validUntil":"","version":2,"updatedAt":"2026-07-10T21:07:57Z"}

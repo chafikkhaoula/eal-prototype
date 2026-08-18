@@ -1,1 +1,0 @@
-{"workflow":"consent","scenario":"new_patient","iterations":100,"success_count":100,"error_count":0,"avg_ms":2305.219,"p95_ms":2435.493,"rps":0.434,"total_wall_seconds":230.522}

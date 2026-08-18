@@ -6,3 +6,34 @@ services/fabric-gateway/*.bak
 # EAL Fabric Gateway local artifacts
 services/fabric-gateway/eal-fabric-gateway
 services/fabric-gateway/*.bak
+
+# Runtime environment files
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Generated benchmark results and local backups
+results/
+backup_before_supervisor_changes/
+services/ui_backup_before_auth_fix/
+
+# Backup and temporary files
+*.bak
+*.bak.*
+*.bak_*
+*pyà
+/-F
+/-H
+/-d
+
+# Next.js generated files
+services/ui/.next/
+services/ui/node_modules/
+services/ui/tsconfig.tsbuildinfo
+services/ui/*.backup-*
+services/ui/app/**/*.backup-*
+
+# Local benchmark archives
+/phase7-*.tar.gz
+/phase7-*.tar.gz.sha256

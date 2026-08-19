@@ -3,6 +3,7 @@ import json
 import math
 import os
 import time
+import uuid
 
 import httpx
 
@@ -69,6 +70,10 @@ def summarize(
     error_count: int,
 ) -> dict:
     samples = sorted(samples_ms)
+    raw_latencies_ms = [
+        round(value, 3)
+        for value in samples_ms
+    ]
 
     completed_count = success_count + error_count
 
@@ -87,6 +92,7 @@ def summarize(
     if not samples:
         return {
             "sample_count": 0,
+            "latencies_ms": raw_latencies_ms,
             "completed_count": completed_count,
             "avg_ms": 0.0,
             "p50_ms": 0.0,
@@ -105,6 +111,7 @@ def summarize(
 
     return {
         "sample_count": len(samples),
+        "latencies_ms": raw_latencies_ms,
         "completed_count": completed_count,
         "avg_ms": round(avg_ms, 3),
         "p50_ms": round(
@@ -792,10 +799,39 @@ async def run_access():
     return result
 
 
+def _extract_cid_from_audit(
+    audit_payload: dict,
+) -> str | None:
+    if not isinstance(audit_payload, dict):
+        return None
+
+    timeline = audit_payload.get("timeline")
+
+    if not isinstance(timeline, list):
+        return None
+
+    for item in reversed(timeline):
+        if not isinstance(item, dict):
+            continue
+
+        cid = item.get("cid")
+
+        if (
+            isinstance(cid, str)
+            and cid
+            and cid != "[REDACTED]"
+        ):
+            return cid
+
+    return None
+
+
 async def seed_audit_data(
     client: httpx.AsyncClient,
-):
-    patient_id = "bench-audit-001"
+) -> str:
+    patient_id = (
+        f"bench-audit-{uuid.uuid4().hex[:12]}"
+    )
 
     publish_payload = {
         "patientPseudoId": patient_id,
@@ -820,12 +856,20 @@ async def seed_audit_data(
         "submitToFhir": False,
     }
 
-    await client.post(
+    publish_response = await client.post(
         f"{API_BASE}/publish-event",
         headers=HEADERS,
         json=publish_payload,
         timeout=None,
     )
+    publish_response.raise_for_status()
+
+    publish_result = publish_response.json()
+
+    if not publish_result.get("bundleCID"):
+        raise RuntimeError(
+            "Audit seed publication returned no bundleCID"
+        )
 
     consent_payload = {
         "patientPseudoId": patient_id,
@@ -840,12 +884,13 @@ async def seed_audit_data(
         "validUntil": "2026-12-31T23:59",
     }
 
-    await client.post(
+    consent_response = await client.post(
         f"{API_BASE}/consent",
         headers=HEADERS,
         json=consent_payload,
         timeout=None,
     )
+    consent_response.raise_for_status()
 
     access_payload = {
         "patientPseudoId": patient_id,
@@ -854,12 +899,23 @@ async def seed_audit_data(
         "purpose": "treatment",
     }
 
-    await client.post(
+    access_response = await client.post(
         f"{API_BASE}/access-request",
         headers=HEADERS,
         json=access_payload,
         timeout=None,
     )
+    access_response.raise_for_status()
+
+    access_result = access_response.json()
+
+    if (
+        normalize_access_decision(access_result)
+        != "ACCESS_GRANTED"
+    ):
+        raise RuntimeError(
+            "Audit seed access request was not granted"
+        )
 
     return patient_id
 
@@ -872,6 +928,16 @@ async def run_audit():
 
     scenario = SCENARIO or "timeline_only"
 
+    supported_scenarios = {
+        "timeline_only",
+        "timeline_plus_cid",
+    }
+
+    if scenario not in supported_scenarios:
+        raise ValueError(
+            f"Unsupported audit scenario: {scenario}"
+        )
+
     semaphore = asyncio.Semaphore(CLIENTS)
 
     async with httpx.AsyncClient(
@@ -883,12 +949,91 @@ async def run_audit():
         )
 
         async def execute(i: int):
+            async def operation():
+                t0 = time.perf_counter()
+
+                audit_response = await client.get(
+                    f"{API_BASE}/audit/{patient_id}",
+                    headers=HEADERS,
+                    timeout=None,
+                )
+                audit_response.raise_for_status()
+
+                if scenario == "timeline_plus_cid":
+                    audit_payload = (
+                        audit_response.json()
+                    )
+
+                    cid = _extract_cid_from_audit(
+                        audit_payload
+                    )
+
+                    if not cid:
+                        raise RuntimeError(
+                            "Audit timeline contains no "
+                            "verifiable CID"
+                        )
+
+                    verify_response = await client.get(
+                        f"{API_BASE}/verify-cid/{cid}",
+                        headers=HEADERS,
+                        timeout=None,
+                    )
+                    verify_response.raise_for_status()
+
+                    verification = (
+                        verify_response.json()
+                    )
+
+                    if not isinstance(
+                        verification,
+                        dict,
+                    ):
+                        raise RuntimeError(
+                            "CID verification returned "
+                            "an invalid response"
+                        )
+
+                    verification_passed = (
+                        verification.get("exists")
+                        is True
+                        and verification.get(
+                            "integrityVerified"
+                        )
+                        is True
+                        and verification.get(
+                            "verificationStatus"
+                        )
+                        == "MATCH"
+                        and verification.get(
+                            "recordedCid"
+                        )
+                        == cid
+                        and verification.get(
+                            "computedCid"
+                        )
+                        == cid
+                    )
+
+                    if not verification_passed:
+                        raise RuntimeError(
+                            "CID integrity verification "
+                            "did not return MATCH: "
+                            + json.dumps(
+                                verification,
+                                ensure_ascii=False,
+                            )
+                        )
+
+                dt_ms = (
+                    time.perf_counter() - t0
+                ) * 1000.0
+
+                return audit_response, dt_ms
+
             return await run_limited(
                 semaphore,
-                lambda: timed_get(
-                    client,
-                    f"{API_BASE}/audit/{patient_id}",
-                ),
+                operation,
             )
 
         wall_start = time.perf_counter()
@@ -942,8 +1087,23 @@ async def run_audit():
         "scenario": scenario,
         "iterations": ITERATIONS,
         "clients": CLIENTS,
+        "seed_patient_id": patient_id,
         "success_count": success_count,
         "error_count": error_count,
+        "cid_verification_count": (
+            success_count
+            if scenario == "timeline_plus_cid"
+            else 0
+        ),
+        "measurement_scope": (
+            "Fabric timeline retrieval"
+            if scenario == "timeline_only"
+            else (
+                "Fabric timeline retrieval plus "
+                "IPFS content retrieval and CID "
+                "recomputation"
+            )
+        ),
     }
 
     result.update(

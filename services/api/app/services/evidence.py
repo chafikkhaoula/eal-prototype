@@ -7,6 +7,7 @@ from app.core.config import settings
 RECEIPT_TYPE_BY_EVENT = {
     "FHIR_VALIDATION": "PublishReceipt",
     "PUBLISH": "PublishReceipt",
+    "CONSENT_CREATE": "ConsentReceipt",
     "CONSENT_UPDATE": "ConsentReceipt",
     "CONSENT_REVOKE": "ConsentReceipt",
     "ACCESS_GRANTED": "AccessReceipt",

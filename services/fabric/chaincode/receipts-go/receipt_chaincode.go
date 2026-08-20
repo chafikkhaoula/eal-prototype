@@ -68,7 +68,7 @@ func receiptDocType(eventType string) (string, error) {
 	case "FHIR_VALIDATION", "PUBLISH":
 		return "PublishReceipt", nil
 
-	case "CONSENT_UPDATE", "CONSENT_REVOKE":
+	case "CONSENT_CREATE", "CONSENT_UPDATE", "CONSENT_REVOKE":
 		return "ConsentReceipt", nil
 
 	case "ACCESS_GRANTED", "ACCESS_DENIED":

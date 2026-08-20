@@ -47,12 +47,22 @@ async def set_consent(payload: ConsentRequest):
             detail={"raw": str(exc)},
         ) from exc
 
+    is_creation = policy["version"] == 1
+
     receipt = normalize_receipt(
         patient_pseudo_id=policy["patientPseudoId"],
-        event_type="CONSENT_UPDATE",
+        event_type=(
+            "CONSENT_CREATE"
+            if is_creation
+            else "CONSENT_UPDATE"
+        ),
         policy_version=str(policy["version"]),
         validation_passed=True,
-        decision="UPDATED",
+        decision=(
+            "CREATED"
+            if is_creation
+            else "UPDATED"
+        ),
         resource_type=",".join(policy["resourceTypes"]),
         purpose=policy["purpose"],
         valid_from=policy.get("validFrom", "") or "",

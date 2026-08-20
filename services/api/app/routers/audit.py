@@ -16,7 +16,11 @@ def can_view_full(role: str) -> bool:
 def source_workflow_for_event(event_type: str) -> str:
     if event_type in {"PUBLISH", "CID_ANCHOR", "FILE_CID_ANCHOR"}:
         return "publish"
-    if event_type == "CONSENT_UPDATE":
+    if event_type in {
+        "CONSENT_CREATE",
+        "CONSENT_UPDATE",
+        "CONSENT_REVOKE",
+    }:
         return "consent"
     if event_type in {"ACCESS_GRANTED", "ACCESS_DENIED"}:
         return "access"
@@ -124,8 +128,12 @@ def timeline_item(receipt: dict, role: str, order_index: int) -> dict:
     summary = event_type
     if event_type == "PUBLISH":
         summary = "Clinical content published and CID recorded"
+    elif event_type == "CONSENT_CREATE":
+        summary = "Consent policy created"
     elif event_type == "CONSENT_UPDATE":
         summary = "Consent policy updated"
+    elif event_type == "CONSENT_REVOKE":
+        summary = "Consent policy revoked"
     elif event_type == "ACCESS_GRANTED":
         summary = "Access granted"
     elif event_type == "ACCESS_DENIED":

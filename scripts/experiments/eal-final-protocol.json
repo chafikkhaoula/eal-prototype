@@ -1,0 +1,244 @@
+{
+  "protocolId": "eal-final-evaluation-v1",
+  "frozenDate": "2026-09-17",
+  "scope": {
+    "system": "EAL",
+    "evaluationType": "single-system prototype evaluation",
+    "databaseBaselineIncluded": false,
+    "comparisonBaseline": null,
+    "dataClassification": "synthetic experimental data only"
+  },
+  "implementation": {
+    "branch": "eal-scientific-alignment",
+    "baseCommit": "04d8550",
+    "apiImageId": "sha256:d825e3355565c2a5f656fc3ee2dcb889c7175191affc13a0a4ea959efa8619a7",
+    "channel": "mychannel",
+    "ordererCount": 3,
+    "organizationCount": 4,
+    "peerCount": 7,
+    "step2EvidenceArchiveSha256": "6bd0489466bee7b96232e331170d3f74e4a009d500079b688c9aed3b337e89f6"
+  },
+  "measurement": {
+    "loadModel": "closed-loop concurrent HTTP clients",
+    "iterationsPerMeasuredRun": 100,
+    "measuredRepeats": 3,
+    "clients": [
+      1,
+      5,
+      10
+    ],
+    "warmupIterationsPerCondition": 10,
+    "warmupRepeats": 1,
+    "warmupsExcludedFromAnalysis": true,
+    "stabilizationSeconds": 60,
+    "interRunPauseSeconds": 5,
+    "interConditionPauseSeconds": 10,
+    "timeoutSeconds": 7200,
+    "conditionOrder": {
+      "method": "deterministic pseudorandom shuffle",
+      "seed": 20260917
+    },
+    "timingBoundary": {
+      "start": "immediately before benchmark HTTP request",
+      "end": "after the complete HTTP response",
+      "excluded": [
+        "authentication login",
+        "workflow seed preparation",
+        "warm-up requests",
+        "inter-run pauses",
+        "orchestrator overhead"
+      ]
+    }
+  },
+  "campaigns": [
+    {
+      "id": "publish_sync_no_fhir",
+      "workflow": "publish",
+      "scenario": "sync",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "publish_sync_with_fhir",
+      "workflow": "publish",
+      "scenario": "sync",
+      "submitToFhir": true,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "consent_update_same_patient",
+      "workflow": "consent",
+      "scenario": "update_same_patient",
+      "submitToFhir": false,
+      "clients": [
+        1
+      ],
+      "role": "primary-sequential",
+      "reason": "single client isolates update latency from MVCC contention"
+    },
+    {
+      "id": "consent_revoke_unique_patients",
+      "workflow": "consent",
+      "scenario": "revoke_unique_patients",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "access_granted",
+      "workflow": "access",
+      "scenario": "granted",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "access_denied",
+      "workflow": "access",
+      "scenario": "denied",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "audit_timeline_only",
+      "workflow": "audit",
+      "scenario": "timeline_only",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    },
+    {
+      "id": "audit_timeline_plus_cid",
+      "workflow": "audit",
+      "scenario": "timeline_plus_cid",
+      "submitToFhir": false,
+      "clients": [
+        1,
+        5,
+        10
+      ],
+      "role": "primary"
+    }
+  ],
+  "correctnessCampaigns": {
+    "validPublish": {
+      "caseCount": 100,
+      "expected": "FHIR-valid, CID-matched and ledger-anchored"
+    },
+    "invalidPublish": {
+      "casesPerClass": 20,
+      "classes": [
+        "invalid_value_range",
+        "invalid_unit",
+        "invalid_gender",
+        "invalid_fhir_datetime"
+      ],
+      "expected": "rejected before Fabric anchoring"
+    },
+    "freshEndToEndLifecycle": {
+      "eventSequence": [
+        "PUBLISH",
+        "CONSENT_CREATE",
+        "ACCESS_GRANTED",
+        "ACCESS_DENIED"
+      ],
+      "expectedEventCount": 4
+    }
+  },
+  "expectedVolume": {
+    "conditionCount": 22,
+    "measuredAttempts": 6600,
+    "warmupAttempts": 220,
+    "correctnessCases": 180,
+    "totalObservedRequestsExcludingSetup": 7000,
+    "setupAndSeedTransactionsExcluded": true
+  },
+  "primaryMetrics": [
+    "completion rate",
+    "raw request latency",
+    "median latency",
+    "interquartile range",
+    "p95 latency",
+    "p99 latency",
+    "throughput",
+    "access decision correctness",
+    "FHIR validation correctness",
+    "validation-before-anchoring correctness",
+    "CID integrity verification",
+    "audit event completeness"
+  ],
+  "analysisRules": {
+    "requestLevel": [
+      "median",
+      "interquartile range",
+      "p95",
+      "p99",
+      "minimum",
+      "maximum"
+    ],
+    "runLevel": [
+      "mean",
+      "sample standard deviation",
+      "minimum",
+      "maximum"
+    ],
+    "comparisons": [
+      "clients 1, 5 and 10 within the same campaign",
+      "publish with versus without FHIR submission",
+      "access granted versus denied",
+      "audit timeline-only versus timeline-plus-CID"
+    ],
+    "inferentialClaim": "none; results are descriptive for this fixed prototype environment",
+    "repeatIsStatisticalUnitForRunMetrics": true
+  },
+  "acceptanceCriteria": {
+    "measuredCompletionRatePct": 100,
+    "accessDecisionCorrectnessPct": 100,
+    "validPublishSuccessPct": 100,
+    "invalidPublishAnchoredCount": 0,
+    "auditCidVerificationPct": 100,
+    "fatalOrPanicCount": 0,
+    "manifestVerificationRequired": true
+  },
+  "exclusions": [
+    "No database-versus-blockchain performance comparison",
+    "No production-scale or multi-host generalization",
+    "Asynchronous publish is excluded because deferred completion and flush timing are not directly equivalent to synchronous end-to-end latency",
+    "Consent creation latency is not benchmarked repeatedly because the persistent ledger is not reset between runs; fresh consent creation remains covered by the end-to-end correctness test",
+    "Same-patient consent update is limited to one client to avoid conflating base latency with MVCC contention"
+  ],
+  "sourceSha256": {
+    "scripts/experiments/run_phase7_repeated_benchmark.py": "d3ae7355dbafc8c855dfdae3d2b6236506b6b04b8513c733cfa38d898f9a6270",
+    "services/api/app/benchmark_runner.py": "68912d5ab69a69c2c2896d3814a78b4ac8a076d4a08f26f4f3a96bf8375a62ba",
+    "scripts/experiments/run_valid_publish_campaign.py": "20fce6649860509748ec1a01be7dd75a0fc11b509fc53aebff32785a23d9f0d4",
+    "scripts/experiments/run_invalid_publish_campaign.py": "c4b1debbd512d7496cdda85b35143242f2c90a1f196e2e5555c726f84a57e50b",
+    "scripts/verify_post_recovery_contract.sh": "d23fe0d9eead62bea76804acc2b5d724f226b748c532a934f6b2b265cb6942eb"
+  }
+}

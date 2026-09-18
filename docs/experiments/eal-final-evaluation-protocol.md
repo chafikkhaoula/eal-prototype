@@ -151,3 +151,7 @@ remain limitations and future work.
 
 The machine-readable source of truth is
 `scripts/experiments/eal-final-protocol.json`.
+
+## Pre-execution harness alignment
+
+On 2026-09-18, before final correctness collection, the invalid-publish runner was aligned with the four frozen invalid-data classes. An additional schema-level `missing_required_field` case was removed. The API implementation, runtime image, and completed performance dataset were unchanged.

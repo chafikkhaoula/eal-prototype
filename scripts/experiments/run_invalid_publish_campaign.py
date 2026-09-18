@@ -65,10 +65,7 @@ def build_case(
     payload = copy.deepcopy(BASE_PAYLOAD)
     payload["patientPseudoId"] = patient_id
 
-    if error_class == "missing_required_field":
-        payload.pop("organizationId")
-
-    elif error_class == "invalid_value_range":
+    if error_class == "invalid_value_range":
         payload["valueQuantity"]["value"] = (
             150 + index
         )
@@ -237,12 +234,15 @@ def submit_payload(
 
 def main():
     error_classes = [
-        "missing_required_field",
         "invalid_value_range",
         "invalid_unit",
         "invalid_gender",
         "invalid_fhir_datetime",
     ]
+
+    total_target = (
+        len(error_classes) * CASES_PER_CLASS
+    )
 
     cases = []
 
@@ -307,7 +307,8 @@ def main():
             cases.append(case)
 
             print(
-                f"{case['caseNumber']:03d}/100 "
+                f"{case['caseNumber']:03d}/"
+                f"{total_target} "
                 f"{error_class:<24} "
                 f"HTTP={status_code} "
                 f"rejected={rejected} "

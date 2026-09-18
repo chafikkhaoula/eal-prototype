@@ -287,9 +287,9 @@ def main():
             for receipt in timeline
             if (
                 receipt.get("docType")
-                == "IntegrityReceipt"
+                == "PublishReceipt"
                 and receipt.get("eventType")
-                == "CID_ANCHOR"
+                == "PUBLISH"
             )
         ]
 
@@ -353,10 +353,10 @@ def main():
             and bool(response_cid)
             and response_receipt.get(
                 "receiptType"
-            ) == "IntegrityReceipt"
+            ) == "PublishReceipt"
             and response_receipt.get(
                 "eventType"
-            ) == "CID_ANCHOR"
+            ) == "PUBLISH"
             and response_receipt.get(
                 "validationPassed"
             ) is True

@@ -155,3 +155,7 @@ The machine-readable source of truth is
 ## Pre-execution harness alignment
 
 On 2026-09-18, before final correctness collection, the invalid-publish runner was aligned with the four frozen invalid-data classes. An additional schema-level `missing_required_field` case was removed. The API implementation, runtime image, and completed performance dataset were unchanged.
+
+## Post-run classifier correction (2026-09-18)
+
+The first valid-publication collection completed 100 successful HTTP and ledger operations, but the evaluation harness still classified the legacy `IntegrityReceipt/CID_ANCHOR` labels. The classifier was aligned with the implemented `PublishReceipt/PUBLISH` contract, and the preserved raw cases were reclassified without replaying any business operation. The API image and performance dataset were unchanged.

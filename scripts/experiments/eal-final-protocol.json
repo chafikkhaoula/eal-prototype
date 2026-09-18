@@ -237,7 +237,7 @@
   "sourceSha256": {
     "scripts/experiments/run_phase7_repeated_benchmark.py": "d3ae7355dbafc8c855dfdae3d2b6236506b6b04b8513c733cfa38d898f9a6270",
     "services/api/app/benchmark_runner.py": "68912d5ab69a69c2c2896d3814a78b4ac8a076d4a08f26f4f3a96bf8375a62ba",
-    "scripts/experiments/run_valid_publish_campaign.py": "20fce6649860509748ec1a01be7dd75a0fc11b509fc53aebff32785a23d9f0d4",
+    "scripts/experiments/run_valid_publish_campaign.py": "709583a7d4bc0a2ab10fe448c1e7d044a022475e0671515d49214f05e2212aa0",
     "scripts/experiments/run_invalid_publish_campaign.py": "191617464632acf0d1ff765d3a3f00111145e06ff5945bc2bcb9fc77587272d5",
     "scripts/verify_post_recovery_contract.sh": "d23fe0d9eead62bea76804acc2b5d724f226b748c532a934f6b2b265cb6942eb"
   },
@@ -250,6 +250,15 @@
       "apiImplementationChanged": false,
       "performanceDatasetAffected": false,
       "expectedInvalidCases": 80
+    },
+    {
+      "date": "2026-09-18",
+      "scope": "valid-publish classifier only",
+      "change": "Aligned legacy IntegrityReceipt/CID_ANCHOR classifier labels with the canonical PublishReceipt/PUBLISH contract.",
+      "rawCasesPreserved": true,
+      "businessOperationsReplayed": false,
+      "apiImplementationChanged": false,
+      "performanceDatasetAffected": false
     }
   ]
 }

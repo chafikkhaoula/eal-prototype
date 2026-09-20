@@ -106,8 +106,8 @@ function DetailCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="card" style={{ padding: 16, gap: 14, background: "#fafafa" }}>
-      <h4 style={{ margin: 0 }}>{title}</h4>
+    <section className="card detailCard">
+      <h4>{title}</h4>
       {children}
     </section>
   );
@@ -278,70 +278,85 @@ export default function AuditPage() {
         </div>
       </section>
 
-      <section className="card">
-        <form className="grid" onSubmit={handleLoad}>
-          <div className="grid two">
-            <label>
-              Patient pseudonym
-              <input
-                value={patientPseudoId}
-                onChange={(event) => setPatientPseudoId(event.target.value)}
-                required
-              />
-            </label>
-
-            <label>
-              Kind
-              <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
-                <option value="all">all</option>
-                <option value="publish">publish</option>
-                <option value="access">access</option>
-                <option value="consent">consent</option>
-              </select>
-            </label>
+      <section className="card auditControlPanel">
+        <div className="sectionHeader">
+          <div>
+            <span className="sectionEyebrow">Evidence explorer</span>
+            <h3>Find a patient audit trail</h3>
+            <p className="muted">Load the ledger history first, then refine the view with local filters.</p>
           </div>
+          {data ? <span className="selectionCount">{filteredTimeline.length} visible events</span> : null}
+        </div>
 
-          <div className="grid two">
-            <label>
-              Decision
-              <select value={decisionFilter} onChange={(event) => setDecisionFilter(event.target.value)}>
-                <option value="all">all</option>
-                {decisionOptions.map((item) => (
-                  <option key={item} value={item}>{item}</option>
-                ))}
-              </select>
-            </label>
+        <form className="auditQueryGrid" onSubmit={handleLoad}>
+          <label className="auditPatientField">
+            Patient pseudonym
+            <input
+              value={patientPseudoId}
+              onChange={(event) => setPatientPseudoId(event.target.value)}
+              required
+            />
+          </label>
 
-            <div className="actionRow" style={{ alignItems: "end" }}>
-              <button type="submit" className="primaryButton" disabled={busy}>
-                {busy ? "Loading..." : "Load audit"}
-              </button>
+          <label>
+            Event kind
+            <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}>
+              <option value="all">All event kinds</option>
+              <option value="publish">Publish</option>
+              <option value="access">Access</option>
+              <option value="consent">Consent</option>
+            </select>
+          </label>
 
-              <button type="button" className="secondaryButton" onClick={exportJson} disabled={!data}>
-                Export JSON
-              </button>
+          <label>
+            Decision
+            <select value={decisionFilter} onChange={(event) => setDecisionFilter(event.target.value)}>
+              <option value="all">All decisions</option>
+              {decisionOptions.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+          </label>
 
-              <button type="button" className="secondaryButton" onClick={exportHtmlReport} disabled={!data}>
-                Export HTML report
-              </button>
-            </div>
-          </div>
+          <button type="submit" className="primaryButton auditLoadButton" disabled={busy}>
+            {busy ? "Loading..." : "Load audit trail"}
+          </button>
         </form>
+
+        <div className="auditExportBar">
+          <span>Export the currently loaded evidence</span>
+          <div className="actionRow">
+            <button type="button" className="secondaryButton" onClick={exportJson} disabled={!data}>
+              Export JSON
+            </button>
+            <button type="button" className="secondaryButton" onClick={exportHtmlReport} disabled={!data}>
+              Export HTML report
+            </button>
+          </div>
+        </div>
       </section>
 
       {error ? (
-        <section className="card errorCard">
+        <section className="card errorCard" role="alert">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {data?.chainSummary ? (
-        <section className="card">
-          <h3>Chain summary</h3>
-          <div className="summaryGrid">
-            <SummaryRow label="Event count" value={data.chainSummary.eventCount} />
-            <SummaryRow label="Correlation groups" value={data.chainSummary.correlationCount} />
-            <SummaryRow label="Role" value={data.role} />
+        <section className="card auditSummaryPanel">
+          <div className="sectionHeader">
+            <div>
+              <span className="sectionEyebrow">Ledger overview</span>
+              <h3>Chain summary</h3>
+              <p className="muted">A compact view of the evidence returned for this patient.</p>
+            </div>
+          </div>
+          <div className="auditKpiGrid">
+            <div className="auditKpi auditKpiPrimary"><span>Events</span><strong>{data.chainSummary.eventCount}</strong><small>Ledger records</small></div>
+            <div className="auditKpi"><span>Correlations</span><strong>{data.chainSummary.correlationCount}</strong><small>Linked groups</small></div>
+            <div className="auditKpi"><span>Current role</span><strong>{data.role}</strong><small>Audit visibility</small></div>
+          </div>
+          <div className="summaryGrid auditBreakdownGrid">
             <SummaryRow label="Workflow counts" value={JSON.stringify(data.chainSummary.workflowCounts)} />
             <SummaryRow label="Status counts" value={JSON.stringify(data.chainSummary.statusCounts)} />
             <SummaryRow label="Event type counts" value={JSON.stringify(data.chainSummary.eventTypeCounts)} />
@@ -350,7 +365,7 @@ export default function AuditPage() {
       ) : null}
 
       {data ? (
-        <section style={{ display: "grid", gridTemplateColumns: "0.95fr 1.15fr", gap: 20, alignItems: "start" }}>
+        <section className="auditWorkspaceGrid">
           <section className="card">
             <div className="sectionHeader">
               <div>
@@ -363,17 +378,24 @@ export default function AuditPage() {
               <div className="infoBanner">No events match the selected filters.</div>
             ) : (
               <div className="timeline">
-                {filteredTimeline.map((item) => (
+                {filteredTimeline.map((item, index) => (
                   <article
                     key={item.id}
                     className={`timelineItem selectable ${selectedItem?.id === item.id ? "selected" : ""}`}
                     onClick={() => setSelectedItem(item)}
-                    style={{
-                      cursor: "pointer",
-                      border: selectedItem?.id === item.id ? "1px solid #4f46e5" : undefined,
-                      boxShadow: selectedItem?.id === item.id ? "0 0 0 3px rgba(79,70,229,0.08)" : undefined,
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedItem(item);
+                      }
                     }}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selectedItem?.id === item.id}
                   >
+                    <div className="timelineMarker" aria-hidden="true">
+                      <span>{index + 1}</span>
+                    </div>
                     <div className="row">
                       <span className="badge" style={badgeStyle(item.kind)}>{item.kind}</span>
                       <span className="badge" style={badgeStyle(item.status)}>{item.status}</span>
@@ -398,7 +420,7 @@ export default function AuditPage() {
             )}
           </section>
 
-          <section className="card">
+          <section className="card auditDetailPanel">
             <div className="sectionHeader">
               <div>
                 <h3>Selected event</h3>

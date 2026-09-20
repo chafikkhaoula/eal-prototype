@@ -5,8 +5,19 @@ from app.clients.ipfs import add_file_bytes, add_json
 from app.services.bundle_builder import build_publish_document_bundle
 from app.services.publish_evidence import write_bundle_anchor, write_file_anchor
 from app.services.clinical_catalog import validate_document_fields, validate_gender, validate_purpose
+from app.services.upload_security import UploadValidationError, validate_upload
 
 router = APIRouter()
+
+
+async def read_secure_upload(file: UploadFile):
+    try:
+        return await validate_upload(file)
+    except UploadValidationError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.detail,
+        ) from exc
 
 
 def validation_has_errors(operation_outcome: dict) -> bool:
@@ -20,18 +31,22 @@ def validation_has_errors(operation_outcome: dict) -> bool:
 
 @router.post("/ipfs/add-file")
 async def ipfs_add_file(file: UploadFile = File(...)):
-    file_bytes = await file.read()
-    filename = file.filename or "upload.bin"
-    content_type = file.content_type or "application/octet-stream"
+    upload = await read_secure_upload(file)
 
-    result = await add_file_bytes(filename, content_type, file_bytes)
+    result = await add_file_bytes(
+        upload.safe_filename,
+        upload.content_type,
+        upload.content,
+    )
 
     return {
         "status": "ok",
         "name": result.get("Name"),
+        "originalFileName": upload.original_filename,
+        "storedFileName": upload.safe_filename,
         "fileCID": result.get("Hash"),
         "size": result.get("Size"),
-        "contentType": content_type,
+        "contentType": upload.content_type,
         "ipfsUri": f"ipfs://{result.get('Hash')}",
     }
 
@@ -62,11 +77,13 @@ async def publish_document(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    file_bytes = await file.read()
-    filename = file.filename or "upload.bin"
-    content_type = file.content_type or "application/octet-stream"
+    upload = await read_secure_upload(file)
 
-    file_result = await add_file_bytes(filename, content_type, file_bytes)
+    file_result = await add_file_bytes(
+        upload.safe_filename,
+        upload.content_type,
+        upload.content,
+    )
     file_cid = file_result.get("Hash")
 
     bundle = build_publish_document_bundle(
@@ -80,8 +97,8 @@ async def publish_document(
         document_type_display=documentTypeDisplay,
         document_date=documentDate,
         file_cid=file_cid,
-        filename=filename,
-        content_type=content_type,
+        filename=upload.safe_filename,
+        content_type=upload.content_type,
         description=description,
     )
 
@@ -123,6 +140,9 @@ async def publish_document(
         "validationPassed": True,
         "fileCID": file_cid,
         "bundleCID": bundle_cid,
+        "originalFileName": upload.original_filename,
+        "storedFileName": upload.safe_filename,
+        "contentType": upload.content_type,
         "fileSize": file_result.get("Size"),
         "bundleSize": bundle_result.get("Size"),
         "submittedToFhir": submitToFhir,

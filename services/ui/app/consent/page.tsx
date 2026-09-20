@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { apiPost } from "../../lib/api";
+import { FormSection } from "../../components/WorkspaceForm";
 
 type ConsentResult = Record<string, unknown>;
 
@@ -174,177 +175,165 @@ export default function ConsentPage() {
         </div>
       </section>
 
-      <section className="card">
-        <form className="grid" onSubmit={handleSubmit}>
-          <label>
-            Patient pseudonym
-            <input
-              value={patientPseudoId}
-              onChange={(event) => setPatientPseudoId(event.target.value)}
-              required
-            />
-          </label>
+      <section className="card formWorkspace">
+        <form className="formWorkspace" onSubmit={handleSubmit}>
+          <FormSection
+            title="Policy subject"
+            description="Connect this consent policy to the patient's pseudonymous identifier."
+          >
+            <label>
+              Patient pseudonym
+              <input
+                value={patientPseudoId}
+                onChange={(event) => setPatientPseudoId(event.target.value)}
+                required
+              />
+            </label>
+          </FormSection>
 
-          <div className="sectionHeader">
-            <div>
-              <h3>Allowed organizations</h3>
-              <p className="muted">Select one or more organizations allowed by this consent policy.</p>
-            </div>
-          </div>
-
-          <div className="presetRow">
-            {orgOptions.map((org) => {
-              const active = allowedOrgs.includes(org);
-              return (
-                <button
-                  key={org}
-                  type="button"
-                  className={active ? "tabButton activeTab" : "chipButton"}
-                  onClick={() => toggleItem(allowedOrgs, org, setAllowedOrgs)}
-                  disabled={busy}
-                >
-                  {org}
+          <FormSection
+            title="Authorized sharing scope"
+            description="Select the organizations and FHIR resources covered by the policy."
+          >
+            <div className="selectionGroup">
+              <div className="selectionGroupHeader">
+                <div>
+                  <strong>Allowed organizations</strong>
+                  <small>Choose one or more care organizations.</small>
+                </div>
+                <span className="selectionCount">{allowedOrgs.length} selected</span>
+              </div>
+              <div className="presetRow">
+                {orgOptions.map((org) => {
+                  const active = allowedOrgs.includes(org);
+                  return (
+                    <button
+                      key={org}
+                      type="button"
+                      className={active ? "chipButton selectedChip" : "chipButton"}
+                      onClick={() => toggleItem(allowedOrgs, org, setAllowedOrgs)}
+                      disabled={busy}
+                      aria-pressed={active}
+                    >
+                      {active ? "✓ " : "+ "}{org}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="patientIdRow compactInputRow">
+                <label>
+                  Add custom organization
+                  <input
+                    value={customOrg}
+                    onChange={(event) => setCustomOrg(event.target.value)}
+                    placeholder="Example: org-Hospital-X"
+                  />
+                </label>
+                <button type="button" className="chipButton" onClick={addCustomOrg} disabled={busy}>
+                  Add organization
                 </button>
-              );
-            })}
-          </div>
-
-          <div className="grid two">
-            <label>
-              Add custom organization
-              <input
-                value={customOrg}
-                onChange={(event) => setCustomOrg(event.target.value)}
-                placeholder="Example: org-Hospital-X"
-              />
-            </label>
-
-            <div className="row" style={{ alignItems: "end" }}>
-              <button
-                type="button"
-                className="chipButton"
-                onClick={addCustomOrg}
-                disabled={busy}
-              >
-                Add organization
-              </button>
-            </div>
-          </div>
-
-          <div className="infoBanner">
-            <strong>Selected organizations:</strong>{" "}
-            {allowedOrgs.length > 0 ? allowedOrgs.join(", ") : "none"}
-          </div>
-
-          <div className="sectionHeader">
-            <div>
-              <h3>Allowed resource types</h3>
-              <p className="muted">Choose the FHIR resource categories this policy allows to be shared.</p>
-            </div>
-          </div>
-
-          <div className="presetRow">
-            {resourceOptions.map((resourceType) => {
-              const active = resourceTypes.includes(resourceType);
-              return (
-                <button
-                  key={resourceType}
-                  type="button"
-                  className={active ? "tabButton activeTab" : "chipButton"}
-                  onClick={() => toggleItem(resourceTypes, resourceType, setResourceTypes)}
-                  disabled={busy}
-                >
-                  {resourceType}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="infoBanner">
-            <strong>Selected resource types:</strong>{" "}
-            {resourceTypes.length > 0 ? resourceTypes.join(", ") : "none"}
-          </div>
-
-          <div className="grid two">
-            <label>
-              Purpose
-              <select value={purpose} onChange={(event) => setPurpose(event.target.value)}>
-                {purposeOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Policy enabled
-              <select value={enabled} onChange={(event) => setEnabled(event.target.value)}>
-                <option value="true">true</option>
-                <option value="false">false</option>
-              </select>
-            </label>
-          </div>
-
-          <div className="grid two">
-            <label>
-              Valid from
-              <input
-                type="datetime-local"
-                value={validFrom}
-                onChange={(event) => setValidFrom(event.target.value)}
-              />
-            </label>
-
-            <label>
-              Valid until
-              <input
-                type="datetime-local"
-                value={validUntil}
-                onChange={(event) => setValidUntil(event.target.value)}
-              />
-            </label>
-          </div>
-
-          <section className="card">
-            <div className="sectionHeader">
-              <div>
-                <h3>Policy preview</h3>
-                <p className="muted">This is the policy that will be saved and anchored in the accountability layer.</p>
               </div>
             </div>
 
+            <div className="selectionGroup">
+              <div className="selectionGroupHeader">
+                <div>
+                  <strong>Allowed resource types</strong>
+                  <small>Limit the policy to explicit clinical categories.</small>
+                </div>
+                <span className="selectionCount">{resourceTypes.length} selected</span>
+              </div>
+              <div className="presetRow">
+                {resourceOptions.map((resourceType) => {
+                  const active = resourceTypes.includes(resourceType);
+                  return (
+                    <button
+                      key={resourceType}
+                      type="button"
+                      className={active ? "chipButton selectedChip" : "chipButton"}
+                      onClick={() => toggleItem(resourceTypes, resourceType, setResourceTypes)}
+                      disabled={busy}
+                      aria-pressed={active}
+                    >
+                      {active ? "✓ " : "+ "}{resourceType}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Policy constraints"
+            description="Define the permitted purpose, status, and active time window."
+          >
+            <div className="grid two">
+              <label>
+                Purpose
+                <select value={purpose} onChange={(event) => setPurpose(event.target.value)}>
+                  {purposeOptions.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Policy enabled
+                <select value={enabled} onChange={(event) => setEnabled(event.target.value)}>
+                  <option value="true">true</option>
+                  <option value="false">false</option>
+                </select>
+              </label>
+              <label>
+                Valid from
+                <input type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} />
+              </label>
+              <label>
+                Valid until
+                <input type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
+              </label>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Review and anchor"
+            description="Confirm the final policy before saving it to the accountability layer."
+            className="formSectionReview"
+          >
             <div className="summaryGrid">
               <SummaryRow label="Patient pseudonym" value={patientPseudoId} />
-              <SummaryRow label="Organizations count" value={allowedOrgs.length} />
-              <SummaryRow label="Resource types count" value={resourceTypes.length} />
+              <SummaryRow label="Organizations" value={`${allowedOrgs.length} selected`} />
+              <SummaryRow label="Resource types" value={`${resourceTypes.length} selected`} />
               <SummaryRow label="Purpose" value={purpose} />
-              <SummaryRow label="Enabled" value={enabled} />
-              <SummaryRow label="Valid from" value={validFrom} />
-              <SummaryRow label="Valid until" value={validUntil} />
+              <SummaryRow label="Status" value={enabled === "true" ? "Active" : "Disabled"} />
               <SummaryRow label="Duration (days)" value={computeDurationDays(validFrom, validUntil)} />
-              <SummaryRow label="Selected orgs" value={allowedOrgs.join(", ")} />
-              <SummaryRow label="Selected resources" value={resourceTypes.join(", ")} />
             </div>
-          </section>
-
-          <div className="row">
-            <button type="submit" className="primaryButton" disabled={busy}>
-              {busy ? "Saving policy..." : "Save consent policy"}
-            </button>
-          </div>
+            <div className="reviewLists">
+              <div><span>Organizations</span><strong>{allowedOrgs.join(", ") || "None selected"}</strong></div>
+              <div><span>FHIR resources</span><strong>{resourceTypes.join(", ") || "None selected"}</strong></div>
+              <div><span>Validity</span><strong>{validFrom || "Open"} → {validUntil || "Open"}</strong></div>
+            </div>
+            <div className="formActionBar">
+              <div>
+                <strong>Consent policy ready</strong>
+                <small>Saving creates a versioned policy and its ledger receipt.</small>
+              </div>
+              <button type="submit" className="primaryButton" disabled={busy}>
+                {busy ? "Saving policy..." : "Save consent policy"}
+              </button>
+            </div>
+          </FormSection>
         </form>
       </section>
 
       {error ? (
-        <section className="card errorCard">
+        <section className="card errorCard" role="alert">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className="successCard">
+          <section className="successCard" aria-live="polite">
             <div className="successHeader">
               <div>
                 <span className="heroBadge successBadge">Consent saved</span>

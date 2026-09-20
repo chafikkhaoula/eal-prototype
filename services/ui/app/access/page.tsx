@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { apiPost } from "../../lib/api";
+import { FormSection } from "../../components/WorkspaceForm";
 
 type AccessResult = Record<string, unknown>;
 
@@ -232,124 +233,121 @@ export default function AccessPage() {
         </div>
       </section>
 
-      <section className="card">
-        <div className="sectionHeader">
-          <div>
-            <h3>Scenario presets</h3>
-            <p className="muted">
-              Use these to quickly simulate common access outcomes.
-            </p>
-          </div>
-        </div>
-
-        <div className="presetRow">
-          {scenarios.map((scenario) => (
-            <button
-              key={scenario.label}
-              type="button"
-              className="chipButton"
-              onClick={() => applyScenario(scenario.label)}
-              disabled={busy}
-            >
-              {scenario.label}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="card">
-        <form className="grid" onSubmit={handleSubmit}>
-          <label>
-            Patient pseudonym
-            <input
-              value={patientPseudoId}
-              onChange={(event) => setPatientPseudoId(event.target.value)}
-              required
-            />
-          </label>
-
-          <div className="grid two">
-            <label>
-              Requesting organization
-              <select
-                value={requestOrg}
-                onChange={(event) => setRequestOrg(event.target.value)}
-                required
-              >
-                {organizationOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              Resource type
-              <select
-                value={resourceType}
-                onChange={(event) => setResourceType(event.target.value)}
-              >
-                {resourceOptions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label>
-            Purpose
-            <select
-              value={purpose}
-              onChange={(event) => setPurpose(event.target.value)}
-            >
-              {purposeOptions.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {renderFormErrors(formErrors)}
-
-          <section className="card">
-            <div className="sectionHeader">
-              <div>
-                <h3>Request preview</h3>
-                <p className="muted">
-                  This is the access request that will be evaluated against the latest consent policy.
-                </p>
-              </div>
+      <section className="card formWorkspace">
+        <form className="formWorkspace" onSubmit={handleSubmit}>
+          <FormSection
+            title="Start from a scenario"
+            description="Apply a realistic preset, then adjust any field before evaluation."
+          >
+            <div className="scenarioCardGrid">
+              {scenarios.map((item, index) => {
+                const active = (
+                  patientPseudoId === item.patientPseudoId &&
+                  requestOrg === item.requestOrg &&
+                  resourceType === item.resourceType &&
+                  purpose === item.purpose
+                );
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={active ? "scenarioCard scenarioCardActive" : "scenarioCard"}
+                    onClick={() => applyScenario(item.label)}
+                    disabled={busy}
+                    aria-pressed={active}
+                  >
+                    <span className="scenarioCardIcon" aria-hidden="true">{index + 1}</span>
+                    <span>
+                      <strong>{item.label}</strong>
+                      <small>{item.requestOrg} · {item.resourceType} · {item.purpose}</small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+          </FormSection>
 
+          <FormSection
+            title="Request context"
+            description="Identify the patient, requesting organization, resource, and declared purpose."
+          >
+            <label>
+              Patient pseudonym
+              <input
+                value={patientPseudoId}
+                onChange={(event) => setPatientPseudoId(event.target.value)}
+                required
+              />
+            </label>
+            <div className="grid three">
+              <label>
+                Requesting organization
+                <select value={requestOrg} onChange={(event) => setRequestOrg(event.target.value)} required>
+                  {organizationOptions.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Resource type
+                <select value={resourceType} onChange={(event) => setResourceType(event.target.value)}>
+                  {resourceOptions.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Purpose
+                <select value={purpose} onChange={(event) => setPurpose(event.target.value)}>
+                  {purposeOptions.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {renderFormErrors(formErrors)}
+          </FormSection>
+
+          <FormSection
+            title="Review and evaluate"
+            description="The smart contract evaluates this request against the latest active consent policy."
+            className="formSectionReview"
+          >
+            <div className="accessEvaluationFlow" aria-label="Policy evaluation path">
+              <div><strong>Request</strong><small>{requestOrg}</small></div>
+              <i aria-hidden="true">→</i>
+              <div><strong>Policy</strong><small>Latest consent</small></div>
+              <i aria-hidden="true">→</i>
+              <div><strong>Decision</strong><small>Granted or denied</small></div>
+            </div>
             <div className="summaryGrid">
               <SummaryRow label="Patient pseudonym" value={patientPseudoId} />
               <SummaryRow label="Requesting organization" value={requestOrg} />
               <SummaryRow label="Resource type" value={resourceType} />
               <SummaryRow label="Purpose" value={purpose} />
             </div>
-          </section>
-
-          <div className="row">
-            <button type="submit" className="primaryButton" disabled={busy}>
-              {busy ? "Evaluating access..." : "Evaluate access request"}
-            </button>
-          </div>
+            <div className="formActionBar">
+              <div>
+                <strong>Atomic policy decision</strong>
+                <small>The access decision and its receipt are created together on-chain.</small>
+              </div>
+              <button type="submit" className="primaryButton" disabled={busy}>
+                {busy ? "Evaluating access..." : "Evaluate access request"}
+              </button>
+            </div>
+          </FormSection>
         </form>
       </section>
 
       {error ? (
-        <section className="card errorCard">
+        <section className="card errorCard" role="alert">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className={decision === "GRANTED" ? "successCard" : "card errorCard"}>
+          <section className={decision === "GRANTED" ? "successCard" : "card errorCard"} aria-live="polite">
             <div className="successHeader">
               <div>
                 <span className={decision === "GRANTED" ? "heroBadge successBadge" : "heroBadge"} style={decision === "DENIED" ? { background: "rgba(185,28,28,0.12)", color: "#b91c1c", borderColor: "rgba(185,28,28,0.25)" } : undefined}>

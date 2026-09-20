@@ -3,20 +3,24 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiPostPublic } from "../../lib/api";
-import { getDefaultPath, saveStoredSession, type SessionData } from "../../lib/session";
+import { getDefaultPath, saveStoredSession, type SessionData, type SessionUser } from "../../lib/session";
 
 const DEMO_USERS = [
   { username: "clinician1", role: "Clinician" },
-  { username: "consent1", role: "ConsentManager" },
+  { username: "consent1", role: "Consent Manager" },
   { username: "requester1", role: "Requester" },
   { username: "auditor1", role: "Auditor" },
   { username: "research1", role: "Researcher" },
-  { username: "admin1", role: "Admin" },
+  { username: "admin1", role: "Administrator" },
 ];
+
+type LoginResponse = {
+  token: string;
+  user: SessionUser;
+};
 
 export default function LoginPage() {
   const router = useRouter();
-
   const [username, setUsername] = useState("clinician1");
   const [password, setPassword] = useState("demo123");
   const [error, setError] = useState("");
@@ -28,20 +32,12 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const data = await apiPostPublic<{ token: string; user: any }>("/auth/login", {
-        username,
-        password,
-      });
-
-      const session = {
-        token: data.token,
-        user: data.user,
-      } as SessionData;
-
+      const data = await apiPostPublic<LoginResponse>("/auth/login", { username, password });
+      const session: SessionData = { token: data.token, user: data.user };
       saveStoredSession(session);
       router.replace(getDefaultPath(session));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(err instanceof Error ? err.message : "Unable to sign in. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -50,80 +46,77 @@ export default function LoginPage() {
   function useDemoUser(name: string) {
     setUsername(name);
     setPassword("demo123");
+    setError("");
   }
 
   return (
-    <>
-      <section className="heroCard">
-        <div className="heroContent">
-          <div>
-            <span className="heroBadge">EAL Login</span>
-            <h2>Role-based access to platform pages</h2>
-            <p className="muted">
-              Log in with a demo account to access only the pages allowed for that role.
-            </p>
-          </div>
+    <section className="loginGrid" aria-labelledby="login-title">
+      <div className="loginIntro">
+        <div>
+          <span className="loginEyebrow">E-Health Accountability Layer</span>
+          <h1>Trusted clinical exchange, accountable by design.</h1>
+          <p>
+            Publish standards-based health data, enforce patient consent, and follow every decision through verifiable evidence.
+          </p>
         </div>
-      </section>
 
-      <section className="card">
-        <form className="grid" onSubmit={handleSubmit}>
-          <div className="grid two">
-            <label>
-              Username
-              <input
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                required
-              />
-            </label>
+        <div className="loginFeatures" aria-label="Platform capabilities">
+          <div className="loginFeature"><span className="featureCheck">✓</span><span>FHIR validation before publication</span></div>
+          <div className="loginFeature"><span className="featureCheck">✓</span><span>Policy-based access decisions</span></div>
+          <div className="loginFeature"><span className="featureCheck">✓</span><span>Ledger-backed audit evidence</span></div>
+        </div>
+      </div>
 
-            <label>
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </label>
-          </div>
+      <div className="loginPanel">
+        <div className="loginPanelHeader">
+          <h2 id="login-title">Welcome back</h2>
+          <p>Sign in to open the workspace assigned to your role.</p>
+        </div>
 
-          <div className="row">
-            <button type="submit" className="primaryButton" disabled={busy}>
-              {busy ? "Signing in..." : "Login"}
-            </button>
-          </div>
+        <form className="loginForm" onSubmit={handleSubmit}>
+          <label htmlFor="username">
+            Username
+            <input
+              id="username"
+              name="username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+              required
+            />
+          </label>
+
+          <label htmlFor="password">
+            Password
+            <input
+              id="password"
+              name="password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </label>
+
+          {error ? <div className="inlineError" role="alert">{error}</div> : null}
+
+          <button type="submit" className="primaryButton loginSubmit" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in to EAL"}
+          </button>
         </form>
-      </section>
 
-      <section className="card">
-        <div className="sectionHeader">
-          <div>
-            <h3>Demo accounts</h3>
-            <p className="muted">All demo accounts use the same password: demo123</p>
-          </div>
-        </div>
-
-        <div className="presetRow">
+        <div className="demoDivider"><span>Demo access</span></div>
+        <div className="demoGrid">
           {DEMO_USERS.map((item) => (
-            <button
-              key={item.username}
-              type="button"
-              className="chipButton"
-              onClick={() => useDemoUser(item.username)}
-            >
-              {item.username} ({item.role})
+            <button key={item.username} type="button" className="demoAccount" onClick={() => useDemoUser(item.username)} disabled={busy}>
+              <strong>{item.role}</strong>
+              <small>{item.username}</small>
             </button>
           ))}
         </div>
-      </section>
-
-      {error ? (
-        <section className="card errorCard">
-          <div className="error">{error}</div>
-        </section>
-      ) : null}
-    </>
+        <p className="demoHint">Demo password: <strong>demo123</strong></p>
+      </div>
+    </section>
   );
 }

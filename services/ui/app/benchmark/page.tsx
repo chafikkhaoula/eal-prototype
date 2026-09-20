@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiPost } from '../../lib/api';
 
 type Workflow = 'publish' | 'consent' | 'access' | 'audit';
@@ -79,6 +79,19 @@ const metricOptions: { key: MetricKey; label: string; unit: string }[] = [
   { key: 'rps', label: 'Throughput', unit: 'req/s' },
   { key: 'total_wall_seconds', label: 'Total wall time', unit: 's' }
 ];
+
+const workflowOptions: {
+  value: Workflow;
+  label: string;
+  description: string;
+}[] = [
+  { value: 'publish', label: 'Publish', description: 'FHIR validation, IPFS, and ledger evidence' },
+  { value: 'consent', label: 'Consent', description: 'Versioned patient policy updates' },
+  { value: 'access', label: 'Access', description: 'On-chain policy decision and receipt' },
+  { value: 'audit', label: 'Audit', description: 'Timeline reconstruction and CID checks' }
+];
+
+const iterationPresets = [10, 100, 500, 1000];
 
 export default function BenchmarkPage() {
   const [workflow, setWorkflow] = useState<Workflow>('publish');
@@ -333,112 +346,196 @@ export default function BenchmarkPage() {
     .reverse();
 
   const maxValue = Math.max(...chartData.map((item) => item.value), 1);
+  const activeWorkflow = workflowOptions.find((item) => item.value === workflow)!;
+  const activeScenario = scenarioOptions.find((item) => item.value === scenario)?.label ?? scenario;
+  const successRate = result && result.iterations > 0
+    ? Math.round((result.success_count / result.iterations) * 100)
+    : 0;
 
   return (
-    <main style={styles.page}>
-      <div style={styles.headerBlock}>
-        <h1 style={styles.h1}>Benchmark</h1>
-        <p style={styles.subtext}>
-          Compare accountable workflow performance across Publish, Consent, Access, and Audit.
-        </p>
-      </div>
+    <div className="benchmarkPage">
+      <section className="heroCard benchmarkHero">
+        <div className="heroContent">
+          <div>
+            <span className="heroBadge">EAL Benchmark Workspace</span>
+            <h2>Measure accountable workflow performance</h2>
+            <p className="muted">
+              Run controlled Publish, Consent, Access, and Audit workloads and inspect their latency and throughput.
+            </p>
+          </div>
+          <div className="benchmarkHeroVisual" aria-hidden="true">
+            <div className="benchmarkPulseBars">
+              <i /><i /><i /><i /><i /><i /><i />
+            </div>
+            <div>
+              <strong>Live experiment view</strong>
+              <small>Latency · throughput · reliability</small>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <section style={styles.card}>
-        <h2 style={styles.h2}>Configuration</h2>
-
-        <div style={styles.grid}>
-          <label style={styles.label}>
-            <span style={styles.labelText}>Workflow</span>
-            <select
-              value={workflow}
-              onChange={(e) => setWorkflow(e.target.value as Workflow)}
-              style={styles.input}
-            >
-              <option value="publish">Publish</option>
-              <option value="consent">Consent</option>
-              <option value="access">Access</option>
-              <option value="audit">Audit</option>
-            </select>
-          </label>
-
-          <label style={styles.label}>
-            <span style={styles.labelText}>Scenario</span>
-            <select
-              value={scenario}
-              onChange={(e) => setScenario(e.target.value)}
-              style={styles.input}
-            >
-              {scenarioOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label style={styles.label}>
-            <span style={styles.labelText}>Iterations</span>
-            <input
-              type="number"
-              min={1}
-              max={5000}
-              value={iterations}
-              onChange={(e) => setIterations(Number(e.target.value))}
-              style={styles.input}
-            />
-          </label>
-
-          {workflow === 'publish' && (
-            <label style={styles.checkboxRow}>
-              <input
-                type="checkbox"
-                checked={submitToFhir}
-                onChange={(e) => setSubmitToFhir(e.target.checked)}
-              />
-              <span>Submit to FHIR</span>
-            </label>
-          )}
+      <section className="card benchmarkConfigurator">
+        <div className="sectionHeader">
+          <div>
+            <span className="sectionEyebrow">Experiment setup</span>
+            <h3>Configure a benchmark run</h3>
+            <p className="muted">Choose the workflow, workload path, and number of measured requests.</p>
+          </div>
+          <span className="benchmarkReadyBadge">Ready to configure</span>
         </div>
 
-        <div style={styles.actionRow}>
-          <button onClick={runBenchmark} disabled={busy} style={styles.button}>
-            {busy ? 'Running...' : 'Run Benchmark'}
-          </button>
+        <div className="benchmarkConfigSection">
+          <div className="benchmarkConfigLabel">
+            <div><strong>Select a workflow</strong><small>What do you want to measure?</small></div>
+          </div>
+          <div className="workflowCardGrid">
+            {workflowOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={workflow === option.value ? 'workflowCard workflowCardActive' : 'workflowCard'}
+                onClick={() => setWorkflow(option.value)}
+                aria-pressed={workflow === option.value}
+              >
+                <span className="workflowCardIcon"><WorkflowGlyph workflow={option.value} /></span>
+                <span className="workflowCardCopy">
+                  <strong>{option.label}</strong>
+                  <small>{option.description}</small>
+                </span>
+                <span className="workflowCardCheck" aria-hidden="true">✓</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
-          <button onClick={exportCurrentJson} disabled={!result} style={styles.secondaryButton}>
-            Export JSON
-          </button>
+        <div className="benchmarkConfigSection">
+          <div className="benchmarkConfigLabel">
+            <div><strong>Choose a scenario</strong><small>Pick the execution path to exercise.</small></div>
+          </div>
+          <div className="scenarioOptionGrid">
+            {scenarioOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={scenario === option.value ? 'scenarioOption scenarioOptionActive' : 'scenarioOption'}
+                onClick={() => setScenario(option.value)}
+                aria-pressed={scenario === option.value}
+              >
+                <span>{scenario === option.value ? '●' : '○'}</span>
+                <strong>{option.label}</strong>
+              </button>
+            ))}
+          </div>
+        </div>
 
-          <button onClick={exportHistoryCsv} disabled={history.length === 0} style={styles.secondaryButton}>
-            Export CSV
-          </button>
+        <div className="benchmarkConfigSection benchmarkScaleSection">
+          <div className="benchmarkConfigLabel">
+            <div><strong>Set the workload scale</strong><small>Use a preset or enter 1–5,000 iterations.</small></div>
+          </div>
+          <div className="benchmarkScaleGrid">
+            <label className="benchmarkIterationField">
+              Iterations
+              <input
+                type="number"
+                min={1}
+                max={5000}
+                value={iterations}
+                onChange={(e) => setIterations(Number(e.target.value))}
+              />
+            </label>
+            <div className="iterationPresets" aria-label="Iteration presets">
+              {iterationPresets.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={iterations === value ? 'iterationPreset iterationPresetActive' : 'iterationPreset'}
+                  onClick={() => setIterations(value)}
+                  aria-pressed={iterations === value}
+                >
+                  {value.toLocaleString()}
+                </button>
+              ))}
+            </div>
+            {workflow === 'publish' ? (
+              <label className="benchmarkToggleCard">
+                <span>
+                  <strong>Submit to FHIR</strong>
+                  <small>Include the downstream FHIR transaction.</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={submitToFhir}
+                  onChange={(e) => setSubmitToFhir(e.target.checked)}
+                />
+              </label>
+            ) : (
+              <div className="benchmarkContextCard">
+                <strong>{activeWorkflow.label} workflow</strong>
+                <small>{activeWorkflow.description}</small>
+              </div>
+            )}
+          </div>
+        </div>
 
-          <button onClick={exportHtmlReport} disabled={!result} style={styles.secondaryButton}>
-            Export HTML report
+        <div className="benchmarkLaunchBar">
+          <div className="benchmarkRunSummary">
+            <span className="workflowCardIcon"><WorkflowGlyph workflow={workflow} /></span>
+            <div>
+              <small>Configured experiment</small>
+              <strong>{activeWorkflow.label} · {activeScenario} · {iterations.toLocaleString()} requests</strong>
+            </div>
+          </div>
+          <button type="button" onClick={runBenchmark} disabled={busy} className="primaryButton benchmarkRunButton">
+            {busy ? <><span className="buttonSpinner" aria-hidden="true" /> Running benchmark…</> : 'Run benchmark'}
           </button>
         </div>
       </section>
 
       {error && (
-        <section style={styles.errorBox}>
+        <section className="card errorCard" role="alert">
           <strong>Error:</strong> {error}
         </section>
       )}
 
       {result && (
-        <section style={styles.card}>
-          <h2 style={styles.h2}>Results</h2>
+        <section className="card benchmarkResultsPanel" aria-live="polite">
+          <div className="sectionHeader">
+            <div>
+              <span className="sectionEyebrow">Latest measured run</span>
+              <h3>Benchmark results</h3>
+              <p className="muted">{result.workflow} · {result.scenario} · {result.iterations.toLocaleString()} requests</p>
+            </div>
+            <div className="actionRow">
+              <span className="benchmarkCompleteBadge"><i /> Completed</span>
+              <button type="button" onClick={exportCurrentJson} className="secondaryButton">Export JSON</button>
+              <button type="button" onClick={exportHtmlReport} className="secondaryButton">Export report</button>
+            </div>
+          </div>
 
-          <div style={styles.resultsGrid}>
+          <div className="benchmarkOutcomeGrid">
+            <div
+              className="successGauge"
+              style={{
+                background: `conic-gradient(#1aa37c ${successRate * 3.6}deg, #e5efed 0)`
+              }}
+            >
+              <div><strong>{successRate}%</strong><span>success</span></div>
+            </div>
+            <div className="benchmarkPrimaryMetrics">
+              <Metric label="Average latency" value={`${result.avg_ms} ms`} hint="Mean response time" tone="teal" />
+              <Metric label="P95 latency" value={`${result.p95_ms} ms`} hint="95th percentile" tone="blue" />
+              <Metric label="Throughput" value={`${result.rps} req/s`} hint="Completed requests" tone="green" />
+              <Metric label="Wall time" value={`${result.total_wall_seconds} s`} hint="End-to-end run" tone="amber" />
+            </div>
+          </div>
+
+          <div className="resultsGrid benchmarkSecondaryMetrics">
             <Metric label="Workflow" value={result.workflow} />
             <Metric label="Scenario" value={result.scenario} />
             <Metric label="Iterations" value={String(result.iterations)} />
-            <Metric label="Average latency" value={`${result.avg_ms} ms`} />
-            <Metric label="P95 latency" value={`${result.p95_ms} ms`} />
-            <Metric label="Throughput" value={`${result.rps} req/s`} />
-            <Metric label="Total wall time" value={`${result.total_wall_seconds} s`} />
-            <Metric label="Success count" value={String(result.success_count)} />
-            <Metric label="Error count" value={String(result.error_count)} />
+            <Metric label="Success count" value={String(result.success_count)} tone="green" />
+            <Metric label="Error count" value={String(result.error_count)} tone={result.error_count > 0 ? "red" : "neutral"} />
 
             {result.workflow === 'publish' && result.flush_ms !== undefined && (
               <Metric label="Flush time" value={`${result.flush_ms} ms`} />
@@ -460,52 +557,73 @@ export default function BenchmarkPage() {
             )}
           </div>
 
-          <details style={styles.details}>
-            <summary>Raw JSON</summary>
-            <pre style={styles.pre}>{JSON.stringify(result, null, 2)}</pre>
+          <details className="rawDetails">
+            <summary>Inspect raw JSON response</summary>
+            <pre>{JSON.stringify(result, null, 2)}</pre>
           </details>
         </section>
       )}
 
       {history.length > 0 && (
-        <section style={styles.card}>
-          <div style={styles.chartHeader}>
+        <section className="card benchmarkHistoryPanel">
+          <div className="chartHeader sectionHeader">
             <div>
-              <h2 style={styles.h2}>Benchmark graph</h2>
-              <p style={styles.subtext}>
-                Compare successive runs by metric.
+              <span className="sectionEyebrow">Visual comparison</span>
+              <h3>Run history</h3>
+              <p className="muted">
+                Compare successive workloads using one metric at a time.
               </p>
             </div>
-
-            <label style={styles.labelCompact}>
-              <span style={styles.labelText}>Metric</span>
-              <select
-                value={selectedMetric}
-                onChange={(e) => setSelectedMetric(e.target.value as MetricKey)}
-                style={styles.input}
-              >
-                {metricOptions.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="chartControls">
+              <label className="metricSelect">
+                <span>Metric</span>
+                <select
+                  value={selectedMetric}
+                  onChange={(e) => setSelectedMetric(e.target.value as MetricKey)}
+                >
+                  {metricOptions.map((option) => (
+                    <option key={option.key} value={option.key}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" onClick={exportHistoryCsv} className="secondaryButton">Export CSV</button>
+            </div>
           </div>
 
-          <div style={styles.chartBox}>
+          <div className="chartLegend" aria-hidden="true">
+            {workflowOptions.map((option) => (
+              <span key={option.value}><i className={`legendDot legend-${option.value}`} />{option.label}</span>
+            ))}
+          </div>
+
+          <div className="chartBox benchmarkChartBox">
             <svg width="100%" height={Math.max(240, chartData.length * 52)} viewBox={`0 0 900 ${Math.max(240, chartData.length * 52)}`}>
+              <defs>
+                <linearGradient id="publishBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#0f766e" /><stop offset="1" stopColor="#2bb3a3" /></linearGradient>
+                <linearGradient id="consentBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#2563a6" /><stop offset="1" stopColor="#61a8d8" /></linearGradient>
+                <linearGradient id="accessBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#16805c" /><stop offset="1" stopColor="#5fc496" /></linearGradient>
+                <linearGradient id="auditBar" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#b66a16" /><stop offset="1" stopColor="#e5aa55" /></linearGradient>
+              </defs>
+              {[0, 1, 2, 3, 4].map((tick) => (
+                <g key={tick}>
+                  <line x1={260 + tick * 105} x2={260 + tick * 105} y1="8" y2={Math.max(232, chartData.length * 52 - 8)} stroke="#dce8e6" strokeDasharray="4 6" />
+                  <text x={260 + tick * 105} y={Math.max(238, chartData.length * 52 - 1)} textAnchor="middle" fontSize="11" fill="#789095">
+                    {formatMetricValue((maxValue * tick) / 4, selectedMetricMeta.unit)}
+                  </text>
+                </g>
+              ))}
               {chartData.map((item, index) => {
                 const y = 28 + index * 52;
                 const barWidth = (item.value / maxValue) * 420;
+                const itemWorkflow = item.label.split('/')[0] as Workflow;
                 return (
                   <g key={item.id}>
-                    <text x="10" y={y + 14} fontSize="13" fill="#334155">
+                    <text x="10" y={y + 14} fontSize="13" fontWeight="650" fill="#28454b">
                       {item.label}
                     </text>
-                    <rect x="260" y={y} width="420" height="22" rx="8" fill="#e2e8f0" />
-                    <rect x="260" y={y} width={barWidth} height="22" rx="8" fill="#4f46e5" />
-                    <text x="700" y={y + 15} fontSize="13" fill="#0f172a">
+                    <rect x="260" y={y} width="420" height="22" rx="8" fill="#edf3f2" />
+                    <rect x="260" y={y} width={barWidth} height="22" rx="8" fill={`url(#${itemWorkflow}Bar)`} />
+                    <text x="700" y={y + 15} fontSize="13" fontWeight="700" fill="#12282e">
                       {formatMetricValue(item.value, selectedMetricMeta.unit)}
                     </text>
                   </g>
@@ -514,34 +632,80 @@ export default function BenchmarkPage() {
             </svg>
           </div>
 
-          <div style={styles.historyList}>
+          <div className="historyList">
             {history.map((entry) => (
-              <div key={entry.id} style={styles.historyCard}>
-                <div style={styles.historyTitle}>{entry.label}</div>
-                <div style={styles.historyMeta}>
-                  {new Date(entry.createdAt).toLocaleString()}
+              <div key={entry.id} className="historyCard">
+                <div className="historyCardHeader">
+                  <span className={`historyWorkflowIcon history-${entry.data.workflow}`}><WorkflowGlyph workflow={entry.data.workflow} /></span>
+                  <div>
+                    <div className="historyTitle">{entry.label}</div>
+                    <div className="historyMeta">{new Date(entry.createdAt).toLocaleString()}</div>
+                  </div>
+                  <span className="historyStatus">{entry.data.error_count === 0 ? 'Passed' : `${entry.data.error_count} errors`}</span>
                 </div>
-                <div style={styles.historyMetrics}>
-                  <span>Avg: {entry.data.avg_ms} ms</span>
-                  <span>P95: {entry.data.p95_ms} ms</span>
-                  <span>RPS: {entry.data.rps}</span>
-                  <span>Total: {entry.data.total_wall_seconds} s</span>
+                <div className="historyMetrics">
+                  <span><small>Average</small><strong>{entry.data.avg_ms} ms</strong></span>
+                  <span><small>P95</small><strong>{entry.data.p95_ms} ms</strong></span>
+                  <span><small>Throughput</small><strong>{entry.data.rps} req/s</strong></span>
+                  <span><small>Wall time</small><strong>{entry.data.total_wall_seconds} s</strong></span>
                 </div>
               </div>
             ))}
           </div>
         </section>
       )}
-    </main>
+    </div>
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({
+  label,
+  value,
+  hint,
+  tone = 'neutral'
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: 'neutral' | 'teal' | 'blue' | 'green' | 'amber' | 'red';
+}) {
   return (
-    <div style={styles.metricCard}>
-      <div style={styles.metricLabel}>{label}</div>
-      <div style={styles.metricValue}>{value}</div>
+    <div className={`metricCard metricTone-${tone}`}>
+      <div className="metricLabel">{label}</div>
+      <div className="metricValue">{value}</div>
+      {hint ? <div className="metricHint">{hint}</div> : null}
     </div>
+  );
+}
+
+function WorkflowGlyph({ workflow }: { workflow: Workflow }) {
+  if (workflow === 'publish') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
+      </svg>
+    );
+  }
+  if (workflow === 'consent') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 5 6v5c0 4.7 2.8 8.5 7 10 4.2-1.5 7-5.3 7-10V6l-7-3Z" />
+        <path d="m9 12 2 2 4-5" />
+      </svg>
+    );
+  }
+  if (workflow === 'access') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="8" cy="12" r="3" />
+        <path d="M11 12h9m-3 0v3m-3-3v2" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" />
+    </svg>
   );
 }
 
@@ -557,118 +721,3 @@ function escapeHtml(value: string) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#039;');
 }
-
-const styles: Record<string, CSSProperties> = {
-  page: { display: 'grid', gap: '16px', padding: '24px', maxWidth: '1200px', margin: '0 auto' },
-  headerBlock: { display: 'grid', gap: '6px' },
-  h1: { margin: 0, fontSize: '2rem', fontWeight: 800 },
-  subtext: { margin: 0, color: '#64748b', lineHeight: 1.5 },
-  card: {
-    background: '#fff',
-    borderRadius: '18px',
-    border: '1px solid #e5e7eb',
-    padding: '20px',
-    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.06)',
-    display: 'grid',
-    gap: '16px'
-  },
-  h2: { margin: 0, fontSize: '1.1rem', fontWeight: 700 },
-  grid: {
-    display: 'grid',
-    gap: '14px',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-    alignItems: 'end'
-  },
-  label: { display: 'grid', gap: '8px' },
-  labelCompact: { display: 'grid', gap: '8px', minWidth: '240px' },
-  labelText: { fontWeight: 600, color: '#111827' },
-  input: {
-    borderRadius: '12px',
-    border: '1px solid #cbd5e1',
-    padding: '10px 12px',
-    fontSize: '0.95rem',
-    outline: 'none',
-    background: '#fff'
-  },
-  checkboxRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    minHeight: '42px',
-    fontWeight: 600,
-    color: '#0f172a'
-  },
-  actionRow: { display: 'flex', flexWrap: 'wrap', gap: '10px' },
-  button: {
-    border: 'none',
-    borderRadius: '999px',
-    background: 'linear-gradient(135deg, #2563eb, #4f46e5)',
-    color: '#fff',
-    padding: '12px 18px',
-    fontWeight: 700,
-    cursor: 'pointer'
-  },
-  secondaryButton: {
-    border: '1px solid #cbd5e1',
-    borderRadius: '999px',
-    background: '#fff',
-    color: '#0f172a',
-    padding: '12px 18px',
-    fontWeight: 700,
-    cursor: 'pointer'
-  },
-  errorBox: {
-    border: '1px solid rgba(220, 38, 38, 0.25)',
-    background: 'rgba(254, 226, 226, 0.7)',
-    color: '#991b1b',
-    borderRadius: '16px',
-    padding: '14px 16px'
-  },
-  resultsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' },
-  metricCard: {
-    borderRadius: '14px',
-    border: '1px solid #e5e7eb',
-    padding: '14px',
-    background: '#f8fafc',
-    display: 'grid',
-    gap: '6px'
-  },
-  metricLabel: { fontSize: '0.85rem', color: '#64748b' },
-  metricValue: { fontSize: '1rem', fontWeight: 700, color: '#0f172a' },
-  details: { borderTop: '1px solid #e5e7eb', paddingTop: '12px' },
-  pre: {
-    margin: 0,
-    background: '#0f172a',
-    color: '#e2e8f0',
-    padding: '14px',
-    borderRadius: '14px',
-    overflowX: 'auto',
-    fontSize: '0.85rem'
-  },
-  chartHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'end',
-    gap: '16px',
-    flexWrap: 'wrap'
-  },
-  chartBox: {
-    border: '1px solid #e5e7eb',
-    borderRadius: '16px',
-    background: '#fff',
-    padding: '12px',
-    overflowX: 'auto'
-  },
-  historyList: { display: 'grid', gap: '10px' },
-  historyCard: {
-    border: '1px solid #e5e7eb',
-    borderRadius: '14px',
-    padding: '12px',
-    background: '#f8fafc',
-    display: 'grid',
-    gap: '6px'
-  },
-  historyTitle: { fontWeight: 700, color: '#111827' },
-  historyMeta: { fontSize: '0.85rem', color: '#64748b' },
-  historyMetrics: { display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '0.9rem', color: '#334155' }
-};

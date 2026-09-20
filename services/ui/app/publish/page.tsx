@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { API_BASE, apiPost, apiPostForm } from "../../lib/api";
+import { FormSection } from "../../components/WorkspaceForm";
 
 type PublishResult = Record<string, unknown>;
 
@@ -83,6 +84,15 @@ const documentTypePresets = [
   { code: "11502-2", system: "http://loinc.org", display: "Laboratory report" },
   { code: "18748-4", system: "http://loinc.org", display: "Diagnostic imaging report" }
 ];
+
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_DOCUMENT_EXTENSIONS = new Set(["pdf", "jpg", "jpeg", "png"]);
+
+function getFileExtension(filename: string) {
+  const normalized = filename.replaceAll("\\", "/");
+  const basename = normalized.split("/").pop() ?? "";
+  return basename.includes(".") ? basename.split(".").pop()?.toLowerCase() ?? "" : "";
+}
 
 function prettyJson(data: unknown) {
   return JSON.stringify(data, null, 2);
@@ -324,6 +334,12 @@ export default function PublishPage() {
     if (!docTypeDisplay.trim()) nextErrors.docTypeDisplay = "Document type display is required.";
     if (!docDate.trim()) nextErrors.docDate = "Document date is required.";
     if (!docFile) nextErrors.docFile = "Please choose a file before publishing.";
+    if (docFile && !ALLOWED_DOCUMENT_EXTENSIONS.has(getFileExtension(docFile.name))) {
+      nextErrors.docFile = "Allowed file formats: PDF, JPEG, and PNG.";
+    }
+    if (docFile && docFile.size > MAX_DOCUMENT_BYTES) {
+      nextErrors.docFile = "The selected file exceeds the 10 MB limit.";
+    }
 
     if (Object.keys(nextErrors).length > 0) {
       setFormErrors(nextErrors);
@@ -375,13 +391,19 @@ export default function PublishPage() {
         </div>
       </section>
 
-      <section className="card">
-        <div className="tabRow">
+      <section className="card workspaceModeCard">
+        <div>
+          <span className="sectionEyebrow">Publication type</span>
+          <h3>Choose the clinical payload</h3>
+          <p className="muted">Both paths produce verifiable accountability evidence.</p>
+        </div>
+        <div className="tabRow" aria-label="Publication type">
           <button
             type="button"
             className={tab === "observation" ? "tabButton activeTab" : "tabButton"}
             onClick={() => setTab("observation")}
             disabled={busy}
+            aria-pressed={tab === "observation"}
           >
             Clinical measurement
           </button>
@@ -391,6 +413,7 @@ export default function PublishPage() {
             className={tab === "document" ? "tabButton activeTab" : "tabButton"}
             onClick={() => setTab("document")}
             disabled={busy}
+            aria-pressed={tab === "document"}
           >
             Document publish
           </button>
@@ -398,44 +421,21 @@ export default function PublishPage() {
       </section>
 
       {tab === "observation" ? (
-        <>
-          <section className="card">
-            <div className="sectionHeader">
-              <div>
-                <h3>Clinical measurement form</h3>
-                <p className="muted">
-                  These presets are single-value medical observations that fit the current form cleanly.
-                </p>
-              </div>
-            </div>
-
-            <div className="presetRow">
-              {clinicalPresets.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  className="chipButton"
-                  onClick={() => applyClinicalPreset(preset.label)}
-                  disabled={busy}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="card">
-            <form className="grid" onSubmit={handleObservationSubmit}>
-              <label>
-                Patient pseudonym
-                <input
-                  value={obsPatientPseudoId}
-                  onChange={(event) => setObsPatientPseudoId(event.target.value)}
-                  required
-                />
-              </label>
-
-              <div className="row">
+        <section className="card formWorkspace">
+          <form className="formWorkspace" onSubmit={handleObservationSubmit}>
+            <FormSection
+              title="Patient context"
+              description="Identify the patient and the organization responsible for this publication."
+            >
+              <div className="patientIdRow">
+                <label>
+                  Patient pseudonym
+                  <input
+                    value={obsPatientPseudoId}
+                    onChange={(event) => setObsPatientPseudoId(event.target.value)}
+                    required
+                  />
+                </label>
                 <button
                   type="button"
                   className="chipButton"
@@ -451,35 +451,46 @@ export default function PublishPage() {
                   Gender
                   <select value={obsPatientGender} onChange={(event) => setObsPatientGender(event.target.value)}>
                     {genderOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
+                      <option key={item} value={item}>{item}</option>
                     ))}
                   </select>
                 </label>
-
                 <label>
                   Birth date
                   <input type="date" value={obsPatientBirthDate} onChange={(event) => setObsPatientBirthDate(event.target.value)} />
                 </label>
-              </div>
-
-              <div className="grid two">
                 <label>
                   Organization
                   <input value={obsOrganizationId} onChange={(event) => setObsOrganizationId(event.target.value)} required />
                 </label>
-
                 <label>
                   Purpose
                   <select value={obsPurpose} onChange={(event) => setObsPurpose(event.target.value)} required>
                     {purposeOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
+                      <option key={item} value={item}>{item}</option>
                     ))}
                   </select>
                 </label>
+              </div>
+            </FormSection>
+
+            <FormSection
+              title="Clinical measurement"
+              description="Select a standard observation, then review its coded value and clinical range."
+            >
+              <div className="presetRow" aria-label="Clinical presets">
+                {clinicalPresets.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={obsCode === preset.code ? "chipButton selectedChip" : "chipButton"}
+                    onClick={() => applyClinicalPreset(preset.label)}
+                    disabled={busy}
+                    aria-pressed={obsCode === preset.code}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
 
               <div className="grid two">
@@ -495,13 +506,10 @@ export default function PublishPage() {
                     required
                   >
                     {clinicalPresets.map((preset) => (
-                      <option key={preset.code} value={preset.code}>
-                        {preset.code} — {preset.label}
-                      </option>
+                      <option key={preset.code} value={preset.code}>{preset.code} — {preset.label}</option>
                     ))}
                   </select>
                 </label>
-
                 <label>
                   Coding system
                   <select value={obsSystem} onChange={(event) => setObsSystem(event.target.value)} required>
@@ -515,12 +523,11 @@ export default function PublishPage() {
                 <input value={obsDisplay} readOnly required />
               </label>
 
-              <div className="grid two">
+              <div className="grid three">
                 <label>
                   Effective date-time
                   <input value={obsDateTime} onChange={(event) => setObsDateTime(event.target.value)} required />
                 </label>
-
                 <label>
                   Numeric value
                   <input
@@ -534,20 +541,21 @@ export default function PublishPage() {
                   />
                   <small className="muted">Allowed range: {obsMin} to {obsMax}</small>
                 </label>
-              </div>
-
-              <div className="grid two">
                 <label>
                   Unit
-                  <input value={obsUnit} readOnly required />
-                </label>
-
-                <label>
-                  Unit code
-                  <input value={obsUnitCode} readOnly required />
+                  <input value={`${obsUnit} (${obsUnitCode})`} readOnly required />
                 </label>
               </div>
 
+              <div className="infoBanner">
+                <strong>Designed for single-value observations:</strong> oxygen saturation, respiratory rate, temperature, heart rate, weight, and blood glucose.
+              </div>
+            </FormSection>
+
+            <FormSection
+              title="Delivery and evidence"
+              description="Choose the downstream FHIR action and how the ledger receipt is returned."
+            >
               <div className="grid two">
                 <label>
                   Submit to FHIR
@@ -556,7 +564,6 @@ export default function PublishPage() {
                     <option value="true">true</option>
                   </select>
                 </label>
-
                 <label>
                   Evidence mode
                   <select
@@ -569,130 +576,123 @@ export default function PublishPage() {
                 </label>
               </div>
 
-              <div className="infoBanner">
-                <strong>Good fit for this form:</strong> oxygen saturation, respiratory rate, temperature, heart rate, weight, and blood glucose. Blood pressure should be added later as a dedicated composite form.
+              <div className="evidencePath" aria-label="Evidence path">
+                <span>Validate FHIR</span><span>Store in IPFS</span><span>Anchor receipt</span>
               </div>
 
               {renderFormErrors(formErrors)}
 
-              {renderFormErrors(formErrors)}
-
-              <div className="row">
+              <div className="formActionBar">
+                <div>
+                  <strong>Ready to publish</strong>
+                  <small>The response will include the CID and accountability receipt.</small>
+                </div>
                 <button type="submit" className="primaryButton" disabled={busy}>
                   {busy ? "Publishing clinical measurement..." : "Publish clinical measurement"}
                 </button>
               </div>
-            </form>
-          </section>
-        </>
+            </FormSection>
+          </form>
+        </section>
       ) : null}
 
       {tab === "document" ? (
-        <>
-          <section className="card">
-            <div className="sectionHeader">
-              <div>
-                <h3>Document form</h3>
-                <p className="muted">
-                  Upload a file and publish a DocumentReference linked to IPFS.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <form className="grid" onSubmit={handleDocumentSubmit}>
-              <label>
-                Patient pseudonym
-                <input
-                  value={docPatientPseudoId}
-                  onChange={(event) => setDocPatientPseudoId(event.target.value)}
-                  required
-                />
-              </label>
-
-              <div className="row">
-                <button
-                  type="button"
-                  className="chipButton"
-                  onClick={generateDocumentPatientId}
-                  disabled={busy}
-                >
+        <section className="card formWorkspace">
+          <form className="formWorkspace" onSubmit={handleDocumentSubmit}>
+            <FormSection
+              title="Patient context"
+              description="Connect the document to a pseudonymous patient and publishing organization."
+            >
+              <div className="patientIdRow">
+                <label>
+                  Patient pseudonym
+                  <input value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
+                </label>
+                <button type="button" className="chipButton" onClick={generateDocumentPatientId} disabled={busy}>
                   Generate ID
                 </button>
               </div>
-
               <div className="grid two">
                 <label>
                   Gender
                   <select value={docPatientGender} onChange={(event) => setDocPatientGender(event.target.value)}>
                     {genderOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
+                      <option key={item} value={item}>{item}</option>
                     ))}
                   </select>
                 </label>
-
                 <label>
                   Birth date
                   <input type="date" value={docPatientBirthDate} onChange={(event) => setDocPatientBirthDate(event.target.value)} />
                 </label>
-              </div>
-
-              <div className="grid two">
                 <label>
                   Organization
                   <input value={docOrganizationId} onChange={(event) => setDocOrganizationId(event.target.value)} required />
                 </label>
-
                 <label>
                   Purpose
                   <select value={docPurpose} onChange={(event) => setDocPurpose(event.target.value)} required>
                     {purposeOptions.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
+                      <option key={item} value={item}>{item}</option>
                     ))}
                   </select>
                 </label>
               </div>
+            </FormSection>
 
+            <FormSection
+              title="Document metadata"
+              description="Describe the clinical document using its standard type, date, and context."
+            >
               <div className="grid two">
                 <label>
-                  Document type display
-                  <select
-                    value={docTypeCode}
-                    onChange={(event) => applyDocumentType(event.target.value)}
-                    required
-                  >
+                  Document type
+                  <select value={docTypeCode} onChange={(event) => applyDocumentType(event.target.value)} required>
                     {documentTypePresets.map((preset) => (
-                      <option key={preset.code} value={preset.code}>
-                        {preset.display}
-                      </option>
+                      <option key={preset.code} value={preset.code}>{preset.display}</option>
                     ))}
                   </select>
                 </label>
-
                 <label>
                   Document type code
                   <input value={docTypeCode} readOnly required />
                 </label>
-              </div>
-
-              <label>
-                Document type system
-                <select value={docTypeSystem} onChange={(event) => setDocTypeSystem(event.target.value)} required>
-                  <option value={activeDocumentPreset.system}>{activeDocumentPreset.system}</option>
-                </select>
-              </label>
-
-              <div className="grid two">
+                <label>
+                  Document type system
+                  <select value={docTypeSystem} onChange={(event) => setDocTypeSystem(event.target.value)} required>
+                    <option value={activeDocumentPreset.system}>{activeDocumentPreset.system}</option>
+                  </select>
+                </label>
                 <label>
                   Document date
                   <input value={docDate} onChange={(event) => setDocDate(event.target.value)} required />
                 </label>
+              </div>
+              <label>
+                Description
+                <textarea value={docDescription} onChange={(event) => setDocDescription(event.target.value)} rows={4} />
+              </label>
+            </FormSection>
 
+            <FormSection
+              title="File and delivery"
+              description="Attach the source document and choose whether to submit its Bundle to FHIR."
+            >
+              <div className="grid two">
+                <label className="fileDropField">
+                  File upload
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    onChange={(event) => setDocFile(event.target.files?.[0] ?? null)}
+                    required
+                  />
+                  <small>
+                    {docFile
+                      ? `${docFile.name} · ${(docFile.size / (1024 * 1024)).toFixed(2)} MB`
+                      : "PDF, JPEG, or PNG · Maximum 10 MB"}
+                  </small>
+                </label>
                 <label>
                   Submit to FHIR
                   <select value={docSubmitToFhir} onChange={(event) => setDocSubmitToFhir(event.target.value)}>
@@ -702,43 +702,33 @@ export default function PublishPage() {
                 </label>
               </div>
 
-              <label>
-                Description
-                <textarea value={docDescription} onChange={(event) => setDocDescription(event.target.value)} rows={4} />
-              </label>
-
-              <label>
-                File upload
-                <input
-                  type="file"
-                  onChange={(event) => setDocFile(event.target.files?.[0] ?? null)}
-                  required
-                />
-              </label>
-
-              <div className="infoBanner">
-                <strong>Document flow:</strong> the file is stored in IPFS, then the gateway publishes a Bundle with Patient + DocumentReference.
+              <div className="evidencePath" aria-label="Document evidence path">
+                <span>Upload file</span><span>Store in IPFS</span><span>Publish reference</span>
               </div>
 
-              <div className="row">
+              <div className="formActionBar">
+                <div>
+                  <strong>Document evidence path</strong>
+                  <small>The file is stored in IPFS before its DocumentReference is published.</small>
+                </div>
                 <button type="submit" className="primaryButton" disabled={busy}>
                   {busy ? "Publishing document..." : "Publish document"}
                 </button>
               </div>
-            </form>
-          </section>
-        </>
+            </FormSection>
+          </form>
+        </section>
       ) : null}
 
       {error ? (
-        <section className="card errorCard">
+        <section className="card errorCard" role="alert">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className="successCard">
+          <section className="successCard" aria-live="polite">
             <div className="successHeader">
               <div>
                 <span className="heroBadge successBadge">Publish completed</span>

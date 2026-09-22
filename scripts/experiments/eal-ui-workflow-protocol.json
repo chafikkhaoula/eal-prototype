@@ -1,0 +1,203 @@
+{
+  "protocolVersion": "1.0.0",
+  "title": "EAL browser-mediated workflow evaluation",
+  "scope": "User-perceived end-to-end latency and correctness measured through the rendered EAL web interface",
+  "syntheticData": true,
+  "baseUrl": "http://127.0.0.1:3000",
+  "apiBaseUrl": "http://127.0.0.1:8000",
+  "browser": {
+    "engine": "chromium",
+    "headless": true,
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    }
+  },
+  "measurement": {
+    "clients": [
+      1,
+      5,
+      10
+    ],
+    "warmupBatchesPerCondition": 1,
+    "iterationsPerRepeat": 30,
+    "repeats": 3,
+    "pauseBetweenConditionsSeconds": 3,
+    "timeoutMilliseconds": 120000,
+    "primaryMetric": "uiLatencyMs",
+    "primaryMetricDefinition": "Monotonic time immediately before the submit-button click until the corresponding result is rendered and visible",
+    "secondaryMetrics": [
+      "httpDurationMs",
+      "uiOverheadMs",
+      "throughputInteractionsPerSecond",
+      "semanticCorrectnessPercent"
+    ]
+  },
+  "operations": [
+    {
+      "id": "publish_observation_sync_local",
+      "workflow": "publish",
+      "scenario": "observation_sync_without_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-event",
+      "submitToFhir": false,
+      "evidenceMode": "sync",
+      "completionScope": "ledger_receipt_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "publish_observation_sync_fhir",
+      "workflow": "publish",
+      "scenario": "observation_sync_with_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-event",
+      "submitToFhir": true,
+      "evidenceMode": "sync",
+      "completionScope": "fhir_ipfs_and_ledger_receipt_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "publish_observation_async_local",
+      "workflow": "publish",
+      "scenario": "observation_async_without_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-event-async",
+      "submitToFhir": false,
+      "evidenceMode": "async",
+      "completionScope": "queue_acknowledgement_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "publish_observation_async_fhir",
+      "workflow": "publish",
+      "scenario": "observation_async_with_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-event-async",
+      "submitToFhir": true,
+      "evidenceMode": "async",
+      "completionScope": "fhir_and_queue_acknowledgement_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "publish_document_local",
+      "workflow": "publish",
+      "scenario": "document_without_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-document",
+      "submitToFhir": false,
+      "completionScope": "file_and_bundle_receipts_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "publish_document_fhir",
+      "workflow": "publish",
+      "scenario": "document_with_fhir",
+      "page": "/publish",
+      "role": "Clinician",
+      "method": "POST",
+      "endpoint": "/publish-document",
+      "submitToFhir": true,
+      "completionScope": "fhir_file_and_bundle_receipts_rendered",
+      "expectedEventType": "PUBLISH"
+    },
+    {
+      "id": "consent_create",
+      "workflow": "consent",
+      "scenario": "create_policy",
+      "page": "/consent",
+      "role": "ConsentManager",
+      "method": "POST",
+      "endpoint": "/consent",
+      "completionScope": "versioned_policy_and_receipt_rendered",
+      "expectedEventType": "CONSENT_CREATE",
+      "expectedDecision": "CREATED"
+    },
+    {
+      "id": "consent_update",
+      "workflow": "consent",
+      "scenario": "update_existing_policy",
+      "page": "/consent",
+      "role": "ConsentManager",
+      "method": "POST",
+      "endpoint": "/consent",
+      "completionScope": "updated_policy_and_receipt_rendered",
+      "expectedEventType": "CONSENT_UPDATE",
+      "expectedDecision": "UPDATED",
+      "setup": "Create version 1 through the consent UI outside the timed interval"
+    },
+    {
+      "id": "consent_revoke",
+      "workflow": "consent",
+      "scenario": "revoke_existing_policy",
+      "page": "/consent",
+      "role": "ConsentManager",
+      "method": "POST",
+      "endpoint": "/consent/revoke",
+      "completionScope": "revoked_policy_and_receipt_rendered",
+      "expectedEventType": "CONSENT_REVOKE",
+      "expectedDecision": "REVOKED",
+      "setup": "Create an active policy through the consent UI outside the timed interval"
+    },
+    {
+      "id": "access_granted",
+      "workflow": "access",
+      "scenario": "authorized_organization_and_purpose",
+      "page": "/access",
+      "role": "Requester",
+      "method": "POST",
+      "endpoint": "/access-request",
+      "completionScope": "atomic_on_chain_decision_rendered",
+      "expectedEventType": "ACCESS_GRANTED",
+      "expectedDecision": "GRANTED",
+      "setup": "Create an active matching consent policy through the UI outside the timed interval"
+    },
+    {
+      "id": "access_denied_organization",
+      "workflow": "access",
+      "scenario": "unauthorized_organization",
+      "page": "/access",
+      "role": "Requester",
+      "method": "POST",
+      "endpoint": "/access-request",
+      "completionScope": "atomic_on_chain_decision_rendered",
+      "expectedEventType": "ACCESS_DENIED",
+      "expectedDecision": "DENIED",
+      "setup": "Create an active policy that excludes org-C through the UI outside the timed interval"
+    },
+    {
+      "id": "access_denied_purpose",
+      "workflow": "access",
+      "scenario": "purpose_mismatch",
+      "page": "/access",
+      "role": "Requester",
+      "method": "POST",
+      "endpoint": "/access-request",
+      "completionScope": "atomic_on_chain_decision_rendered",
+      "expectedEventType": "ACCESS_DENIED",
+      "expectedDecision": "DENIED",
+      "setup": "Create a treatment policy and request emergency access through the UI"
+    },
+    {
+      "id": "audit_timeline",
+      "workflow": "audit",
+      "scenario": "reconstruct_patient_timeline",
+      "page": "/audit",
+      "role": "Auditor",
+      "method": "GET",
+      "endpointPrefix": "/audit/",
+      "completionScope": "ledger_timeline_rendered",
+      "expectedMinimumEvents": 4,
+      "setup": "Seed publish, consent, granted-access, and denied-access evidence through the UI outside the timed interval"
+    }
+  ]
+}

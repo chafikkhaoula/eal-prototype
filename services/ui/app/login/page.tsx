@@ -50,7 +50,7 @@ export default function LoginPage() {
   }
 
   return (
-    <section className="loginGrid" aria-labelledby="login-title">
+    <section className="loginGrid" aria-labelledby="login-title" data-testid="login-page">
       <div className="loginIntro">
         <div>
           <span className="loginEyebrow">E-Health Accountability Layer</span>
@@ -73,12 +73,13 @@ export default function LoginPage() {
           <p>Sign in to open the workspace assigned to your role.</p>
         </div>
 
-        <form className="loginForm" onSubmit={handleSubmit}>
+        <form className="loginForm" onSubmit={handleSubmit} data-testid="login-form">
           <label htmlFor="username">
             Username
             <input
               id="username"
               name="username"
+              data-testid="login-username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               autoComplete="username"
@@ -92,6 +93,7 @@ export default function LoginPage() {
               id="password"
               name="password"
               type="password"
+              data-testid="login-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete="current-password"
@@ -99,9 +101,9 @@ export default function LoginPage() {
             />
           </label>
 
-          {error ? <div className="inlineError" role="alert">{error}</div> : null}
+          {error ? <div className="inlineError" role="alert" data-testid="login-error">{error}</div> : null}
 
-          <button type="submit" className="primaryButton loginSubmit" disabled={busy}>
+          <button type="submit" className="primaryButton loginSubmit" disabled={busy} data-testid="login-submit">
             {busy ? "Signing in…" : "Sign in to EAL"}
           </button>
         </form>

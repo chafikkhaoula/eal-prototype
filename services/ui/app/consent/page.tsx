@@ -65,6 +65,16 @@ function extractPolicy(resultData: ConsentResult | null): PolicyShape {
   return resultData as PolicyShape;
 }
 
+function extractReceiptEvent(resultData: ConsentResult | null): string {
+  if (!resultData || typeof resultData !== "object") return "";
+
+  const receipt = (resultData as Record<string, unknown>).receipt;
+  if (!receipt || typeof receipt !== "object") return "";
+
+  const eventType = (receipt as Record<string, unknown>).eventType;
+  return typeof eventType === "string" ? eventType : "";
+}
+
 function computeDurationDays(start?: string | null, end?: string | null) {
   if (!start || !end) return "-";
 
@@ -94,6 +104,7 @@ export default function ConsentPage() {
   const [busy, setBusy] = useState(false);
 
   const policyData = useMemo(() => extractPolicy(resultData), [resultData]);
+  const receiptEventType = useMemo(() => extractReceiptEvent(resultData), [resultData]);
 
   const policyVersion = useMemo(() => {
     const value = policyData.version;
@@ -160,6 +171,29 @@ export default function ConsentPage() {
     }
   }
 
+  async function handleRevoke() {
+    if (!patientPseudoId.trim()) {
+      setError("Patient pseudonym is required before revocation.");
+      setResultData(null);
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setResultData(null);
+
+    try {
+      const data = await apiPost("/consent/revoke", {
+        patientPseudoId
+      });
+      setResultData(data as ConsentResult);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <section className="heroCard">
@@ -176,7 +210,7 @@ export default function ConsentPage() {
       </section>
 
       <section className="card formWorkspace">
-        <form className="formWorkspace" onSubmit={handleSubmit}>
+        <form className="formWorkspace" onSubmit={handleSubmit} data-testid="consent-form">
           <FormSection
             title="Policy subject"
             description="Connect this consent policy to the patient's pseudonymous identifier."
@@ -184,6 +218,7 @@ export default function ConsentPage() {
             <label>
               Patient pseudonym
               <input
+                data-testid="consent-patient"
                 value={patientPseudoId}
                 onChange={(event) => setPatientPseudoId(event.target.value)}
                 required
@@ -270,7 +305,7 @@ export default function ConsentPage() {
             <div className="grid two">
               <label>
                 Purpose
-                <select value={purpose} onChange={(event) => setPurpose(event.target.value)}>
+                <select data-testid="consent-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)}>
                   {purposeOptions.map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
@@ -278,18 +313,18 @@ export default function ConsentPage() {
               </label>
               <label>
                 Policy enabled
-                <select value={enabled} onChange={(event) => setEnabled(event.target.value)}>
+                <select data-testid="consent-enabled" value={enabled} onChange={(event) => setEnabled(event.target.value)}>
                   <option value="true">true</option>
                   <option value="false">false</option>
                 </select>
               </label>
               <label>
                 Valid from
-                <input type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} />
+                <input data-testid="consent-valid-from" type="datetime-local" value={validFrom} onChange={(event) => setValidFrom(event.target.value)} />
               </label>
               <label>
                 Valid until
-                <input type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
+                <input data-testid="consent-valid-until" type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
               </label>
             </div>
           </FormSection>
@@ -317,32 +352,40 @@ export default function ConsentPage() {
                 <strong>Consent policy ready</strong>
                 <small>Saving creates a versioned policy and its ledger receipt.</small>
               </div>
-              <button type="submit" className="primaryButton" disabled={busy}>
-                {busy ? "Saving policy..." : "Save consent policy"}
-              </button>
+              <div className="actionRow">
+                <button type="button" className="secondaryButton" disabled={busy} onClick={handleRevoke} data-testid="consent-revoke">
+                  {busy ? "Processing..." : "Revoke consent policy"}
+                </button>
+                <button type="submit" className="primaryButton" disabled={busy} data-testid="consent-submit">
+                  {busy ? "Saving policy..." : "Save consent policy"}
+                </button>
+              </div>
             </div>
           </FormSection>
         </form>
       </section>
 
       {error ? (
-        <section className="card errorCard" role="alert">
+        <section className="card errorCard" role="alert" data-testid="consent-error">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className="successCard" aria-live="polite">
+          <section className="successCard" aria-live="polite" data-testid="consent-result">
             <div className="successHeader">
               <div>
-                <span className="heroBadge successBadge">Consent saved</span>
+                <span className="heroBadge successBadge">
+                  {receiptEventType === "CONSENT_REVOKE" ? "Consent revoked" : "Consent saved"}
+                </span>
                 <h3>Result summary</h3>
               </div>
             </div>
 
             <div className="summaryGrid">
               <SummaryRow label="Patient pseudonym" value={policyData.patientPseudoId ?? patientPseudoId} />
+              <SummaryRow label="Receipt event" value={receiptEventType} />
               <SummaryRow label="Policy version" value={policyVersion} />
               <SummaryRow label="Updated at" value={updatedAt} />
               <SummaryRow label="Purpose" value={policyData.purpose ?? purpose} />
@@ -384,7 +427,7 @@ export default function ConsentPage() {
 
           <section className="card">
             <h3>Raw API response</h3>
-            <pre>{prettyJson(resultData)}</pre>
+            <pre data-testid="consent-result-json">{prettyJson(resultData)}</pre>
           </section>
         </>
       ) : null}

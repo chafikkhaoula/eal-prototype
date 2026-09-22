@@ -4,7 +4,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "collect:ui:smoke": "node e2e/run-ui-workflow-collection.mjs --mode smoke",
+    "collect:ui:full": "node e2e/run-ui-workflow-collection.mjs --mode full"
   },
   "dependencies": {
     "next": "latest",
@@ -15,6 +17,7 @@
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "playwright": "1.62.1",
     "typescript": "5.9.3"
   }
 }

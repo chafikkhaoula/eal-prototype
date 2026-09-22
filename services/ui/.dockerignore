@@ -1,0 +1,14 @@
+.next
+node_modules
+.env
+.env.*
+*.env
+*.tsbuildinfo
+*.bak
+*.bak.*
+*.backup*
+coverage
+dist
+playwright-report
+test-results
+npm-debug.log*

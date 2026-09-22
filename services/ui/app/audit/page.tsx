@@ -141,6 +141,7 @@ export default function AuditPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
+  const [loadSequence, setLoadSequence] = useState(0);
 
   const filteredTimeline = useMemo(() => {
     if (!data) return [];
@@ -168,6 +169,7 @@ export default function AuditPage() {
       const auditData = response as AuditResponse;
       setData(auditData);
       setSelectedItem(auditData.timeline[0] ?? null);
+      setLoadSequence((value) => value + 1);
     } catch (err) {
       setData(null);
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -288,10 +290,11 @@ export default function AuditPage() {
           {data ? <span className="selectionCount">{filteredTimeline.length} visible events</span> : null}
         </div>
 
-        <form className="auditQueryGrid" onSubmit={handleLoad}>
+        <form className="auditQueryGrid" onSubmit={handleLoad} data-testid="audit-form">
           <label className="auditPatientField">
             Patient pseudonym
             <input
+              data-testid="audit-patient"
               value={patientPseudoId}
               onChange={(event) => setPatientPseudoId(event.target.value)}
               required
@@ -318,7 +321,7 @@ export default function AuditPage() {
             </select>
           </label>
 
-          <button type="submit" className="primaryButton auditLoadButton" disabled={busy}>
+          <button type="submit" className="primaryButton auditLoadButton" disabled={busy} data-testid="audit-submit">
             {busy ? "Loading..." : "Load audit trail"}
           </button>
         </form>
@@ -337,13 +340,13 @@ export default function AuditPage() {
       </section>
 
       {error ? (
-        <section className="card errorCard" role="alert">
+        <section className="card errorCard" role="alert" data-testid="audit-error">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {data?.chainSummary ? (
-        <section className="card auditSummaryPanel">
+        <section className="card auditSummaryPanel" data-testid="audit-result" data-load-sequence={loadSequence}>
           <div className="sectionHeader">
             <div>
               <span className="sectionEyebrow">Ledger overview</span>
@@ -352,7 +355,7 @@ export default function AuditPage() {
             </div>
           </div>
           <div className="auditKpiGrid">
-            <div className="auditKpi auditKpiPrimary"><span>Events</span><strong>{data.chainSummary.eventCount}</strong><small>Ledger records</small></div>
+            <div className="auditKpi auditKpiPrimary"><span>Events</span><strong data-testid="audit-event-count">{data.chainSummary.eventCount}</strong><small>Ledger records</small></div>
             <div className="auditKpi"><span>Correlations</span><strong>{data.chainSummary.correlationCount}</strong><small>Linked groups</small></div>
             <div className="auditKpi"><span>Current role</span><strong>{data.role}</strong><small>Audit visibility</small></div>
           </div>

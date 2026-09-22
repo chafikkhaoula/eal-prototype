@@ -400,6 +400,7 @@ export default function PublishPage() {
         <div className="tabRow" aria-label="Publication type">
           <button
             type="button"
+            data-testid="publish-tab-observation"
             className={tab === "observation" ? "tabButton activeTab" : "tabButton"}
             onClick={() => setTab("observation")}
             disabled={busy}
@@ -410,6 +411,7 @@ export default function PublishPage() {
 
           <button
             type="button"
+            data-testid="publish-tab-document"
             className={tab === "document" ? "tabButton activeTab" : "tabButton"}
             onClick={() => setTab("document")}
             disabled={busy}
@@ -422,7 +424,7 @@ export default function PublishPage() {
 
       {tab === "observation" ? (
         <section className="card formWorkspace">
-          <form className="formWorkspace" onSubmit={handleObservationSubmit}>
+          <form className="formWorkspace" onSubmit={handleObservationSubmit} data-testid="publish-observation-form">
             <FormSection
               title="Patient context"
               description="Identify the patient and the organization responsible for this publication."
@@ -431,6 +433,7 @@ export default function PublishPage() {
                 <label>
                   Patient pseudonym
                   <input
+                    data-testid="publish-observation-patient"
                     value={obsPatientPseudoId}
                     onChange={(event) => setObsPatientPseudoId(event.target.value)}
                     required
@@ -559,7 +562,7 @@ export default function PublishPage() {
               <div className="grid two">
                 <label>
                   Submit to FHIR
-                  <select value={obsSubmitToFhir} onChange={(event) => setObsSubmitToFhir(event.target.value)}>
+                  <select data-testid="publish-observation-fhir" value={obsSubmitToFhir} onChange={(event) => setObsSubmitToFhir(event.target.value)}>
                     <option value="false">false</option>
                     <option value="true">true</option>
                   </select>
@@ -567,6 +570,7 @@ export default function PublishPage() {
                 <label>
                   Evidence mode
                   <select
+                    data-testid="publish-observation-mode"
                     value={obsEvidenceMode}
                     onChange={(event) => setObsEvidenceMode(event.target.value as "sync" | "async")}
                   >
@@ -587,7 +591,7 @@ export default function PublishPage() {
                   <strong>Ready to publish</strong>
                   <small>The response will include the CID and accountability receipt.</small>
                 </div>
-                <button type="submit" className="primaryButton" disabled={busy}>
+                <button type="submit" className="primaryButton" disabled={busy} data-testid="publish-observation-submit">
                   {busy ? "Publishing clinical measurement..." : "Publish clinical measurement"}
                 </button>
               </div>
@@ -598,7 +602,7 @@ export default function PublishPage() {
 
       {tab === "document" ? (
         <section className="card formWorkspace">
-          <form className="formWorkspace" onSubmit={handleDocumentSubmit}>
+          <form className="formWorkspace" onSubmit={handleDocumentSubmit} data-testid="publish-document-form">
             <FormSection
               title="Patient context"
               description="Connect the document to a pseudonymous patient and publishing organization."
@@ -606,7 +610,7 @@ export default function PublishPage() {
               <div className="patientIdRow">
                 <label>
                   Patient pseudonym
-                  <input value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
+                  <input data-testid="publish-document-patient" value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
                 </label>
                 <button type="button" className="chipButton" onClick={generateDocumentPatientId} disabled={busy}>
                   Generate ID
@@ -683,6 +687,7 @@ export default function PublishPage() {
                   File upload
                   <input
                     type="file"
+                    data-testid="publish-document-file"
                     accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                     onChange={(event) => setDocFile(event.target.files?.[0] ?? null)}
                     required
@@ -695,7 +700,7 @@ export default function PublishPage() {
                 </label>
                 <label>
                   Submit to FHIR
-                  <select value={docSubmitToFhir} onChange={(event) => setDocSubmitToFhir(event.target.value)}>
+                  <select data-testid="publish-document-fhir" value={docSubmitToFhir} onChange={(event) => setDocSubmitToFhir(event.target.value)}>
                     <option value="false">false</option>
                     <option value="true">true</option>
                   </select>
@@ -711,7 +716,7 @@ export default function PublishPage() {
                   <strong>Document evidence path</strong>
                   <small>The file is stored in IPFS before its DocumentReference is published.</small>
                 </div>
-                <button type="submit" className="primaryButton" disabled={busy}>
+                <button type="submit" className="primaryButton" disabled={busy} data-testid="publish-document-submit">
                   {busy ? "Publishing document..." : "Publish document"}
                 </button>
               </div>
@@ -721,14 +726,14 @@ export default function PublishPage() {
       ) : null}
 
       {error ? (
-        <section className="card errorCard" role="alert">
+        <section className="card errorCard" role="alert" data-testid="publish-error">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className="successCard" aria-live="polite">
+          <section className="successCard" aria-live="polite" data-testid="publish-result">
             <div className="successHeader">
               <div>
                 <span className="heroBadge successBadge">Publish completed</span>
@@ -785,7 +790,7 @@ export default function PublishPage() {
 
           <section className="card">
             <h3>Raw API response</h3>
-            <pre>{prettyJson(resultData)}</pre>
+            <pre data-testid="publish-result-json">{prettyJson(resultData)}</pre>
           </section>
         </>
       ) : null}

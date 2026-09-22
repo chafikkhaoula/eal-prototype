@@ -234,7 +234,7 @@ export default function AccessPage() {
       </section>
 
       <section className="card formWorkspace">
-        <form className="formWorkspace" onSubmit={handleSubmit}>
+        <form className="formWorkspace" onSubmit={handleSubmit} data-testid="access-form">
           <FormSection
             title="Start from a scenario"
             description="Apply a realistic preset, then adjust any field before evaluation."
@@ -274,6 +274,7 @@ export default function AccessPage() {
             <label>
               Patient pseudonym
               <input
+                data-testid="access-patient"
                 value={patientPseudoId}
                 onChange={(event) => setPatientPseudoId(event.target.value)}
                 required
@@ -282,7 +283,7 @@ export default function AccessPage() {
             <div className="grid three">
               <label>
                 Requesting organization
-                <select value={requestOrg} onChange={(event) => setRequestOrg(event.target.value)} required>
+                <select data-testid="access-organization" value={requestOrg} onChange={(event) => setRequestOrg(event.target.value)} required>
                   {organizationOptions.map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
@@ -290,7 +291,7 @@ export default function AccessPage() {
               </label>
               <label>
                 Resource type
-                <select value={resourceType} onChange={(event) => setResourceType(event.target.value)}>
+                <select data-testid="access-resource" value={resourceType} onChange={(event) => setResourceType(event.target.value)}>
                   {resourceOptions.map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
@@ -298,7 +299,7 @@ export default function AccessPage() {
               </label>
               <label>
                 Purpose
-                <select value={purpose} onChange={(event) => setPurpose(event.target.value)}>
+                <select data-testid="access-purpose" value={purpose} onChange={(event) => setPurpose(event.target.value)}>
                   {purposeOptions.map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
@@ -331,7 +332,7 @@ export default function AccessPage() {
                 <strong>Atomic policy decision</strong>
                 <small>The access decision and its receipt are created together on-chain.</small>
               </div>
-              <button type="submit" className="primaryButton" disabled={busy}>
+              <button type="submit" className="primaryButton" disabled={busy} data-testid="access-submit">
                 {busy ? "Evaluating access..." : "Evaluate access request"}
               </button>
             </div>
@@ -340,14 +341,14 @@ export default function AccessPage() {
       </section>
 
       {error ? (
-        <section className="card errorCard" role="alert">
+        <section className="card errorCard" role="alert" data-testid="access-error">
           <div className="error">{error}</div>
         </section>
       ) : null}
 
       {resultData ? (
         <>
-          <section className={decision === "GRANTED" ? "successCard" : "card errorCard"} aria-live="polite">
+          <section className={decision === "GRANTED" ? "successCard" : "card errorCard"} aria-live="polite" data-testid="access-result">
             <div className="successHeader">
               <div>
                 <span className={decision === "GRANTED" ? "heroBadge successBadge" : "heroBadge"} style={decision === "DENIED" ? { background: "rgba(185,28,28,0.12)", color: "#b91c1c", borderColor: "rgba(185,28,28,0.25)" } : undefined}>
@@ -379,7 +380,7 @@ export default function AccessPage() {
 
           <section className="card">
             <h3>Raw API response</h3>
-            <pre>{prettyJson(resultData)}</pre>
+            <pre data-testid="access-result-json">{prettyJson(resultData)}</pre>
           </section>
         </>
       ) : null}

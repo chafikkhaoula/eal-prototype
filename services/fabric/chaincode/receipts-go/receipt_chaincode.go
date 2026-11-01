@@ -36,6 +36,11 @@ type Receipt struct {
 	ProfileVersion   string `json:"profileVersion"`
 	ValidationPassed bool   `json:"validationPassed"`
 	TxTimestamp      string `json:"txTimestamp"`
+	TxID             string `json:"txId,omitempty" metadata:",optional"`
+	IssuerMSPID      string `json:"issuerMSPID,omitempty" metadata:",optional"`
+	IssuerID         string `json:"issuerId,omitempty" metadata:",optional"`
+	IssuerCertSHA256 string `json:"issuerCertificateSHA256,omitempty" metadata:",optional"`
+	EvaluationMethod string `json:"evaluationMethod,omitempty" metadata:",optional"`
 }
 
 type ConsentPolicy struct {
@@ -123,6 +128,9 @@ func (s *SmartContract) CreateConsent(
 	validUntil string,
 	updatedAt string,
 ) (*ConsentPolicy, error) {
+	if _, err := requireGatewayWriter(ctx); err != nil {
+		return nil, err
+	}
 	if patientPseudoId == "" {
 		return nil, fmt.Errorf("patientPseudoId is required")
 	}
@@ -201,6 +209,9 @@ func (s *SmartContract) UpdateConsent(
 	validUntil string,
 	updatedAt string,
 ) (*ConsentPolicy, error) {
+	if _, err := requireGatewayWriter(ctx); err != nil {
+		return nil, err
+	}
 	if patientPseudoId == "" {
 		return nil, fmt.Errorf("patientPseudoId is required")
 	}
@@ -268,6 +279,9 @@ func (s *SmartContract) RevokeConsent(
 	patientPseudoId string,
 	updatedAt string,
 ) (*ConsentPolicy, error) {
+	if _, err := requireGatewayWriter(ctx); err != nil {
+		return nil, err
+	}
 	if patientPseudoId == "" {
 		return nil, fmt.Errorf("patientPseudoId is required")
 	}
@@ -446,6 +460,10 @@ func (s *SmartContract) EvaluateAccessAndCreateReceipt(
 	purpose string,
 	profileVersion string,
 ) (*Receipt, error) {
+	issuer, err := requireGatewayWriter(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if id == "" {
 		return nil, fmt.Errorf(
 			"id is required",
@@ -545,6 +563,11 @@ func (s *SmartContract) EvaluateAccessAndCreateReceipt(
 		ValidUntil:       policy.ValidUntil,
 		ProfileVersion:   profileVersion,
 		ValidationPassed: true,
+		TxID:             ctx.GetStub().GetTxID(),
+		IssuerMSPID:      issuer.MSPID,
+		IssuerID:         issuer.ID,
+		IssuerCertSHA256: issuer.CertificateSHA256,
+		EvaluationMethod: "EvaluateAccessAndCreateReceipt",
 		TxTimestamp: evaluationTime.Format(
 			time.RFC3339Nano,
 		),
@@ -611,6 +634,16 @@ func (s *SmartContract) CreateReceipt(
 	validationPassed string,
 	txTimestamp string,
 ) error {
+	// Access decisions must be computed from the ledger policy, including for
+	// the trusted gateway. Caller-supplied decisions cannot create AccessReceipts.
+	if eventType == "ACCESS_GRANTED" || eventType == "ACCESS_DENIED" ||
+		decision == "GRANTED" || decision == "DENIED" {
+		return fmt.Errorf("access receipts and decisions require EvaluateAccessAndCreateReceipt")
+	}
+	issuer, err := requireGatewayWriter(ctx)
+	if err != nil {
+		return err
+	}
 	if id == "" {
 		return fmt.Errorf("id is required")
 	}
@@ -677,6 +710,10 @@ func (s *SmartContract) CreateReceipt(
 		ProfileVersion:   profileVersion,
 		ValidationPassed: parsedValidationPassed,
 		TxTimestamp:      txTimestamp,
+		TxID:             ctx.GetStub().GetTxID(),
+		IssuerMSPID:      issuer.MSPID,
+		IssuerID:         issuer.ID,
+		IssuerCertSHA256: issuer.CertificateSHA256,
 	}
 
 	receiptJSON, err := json.Marshal(receipt)

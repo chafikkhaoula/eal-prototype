@@ -4,7 +4,21 @@
 
 This protocol measures the EAL application as a user experiences it. Every measured operation is initiated by a Chromium browser interacting with the rendered `/publish`, `/consent`, `/access`, or `/audit` page. The `/benchmark/run` endpoint is not used.
 
-The primary metric is `uiLatencyMs`: monotonic elapsed time immediately before the submit-button click until the corresponding result is rendered and visible. The collector also records the HTTP resource timing exposed by Playwright, calculates UI overhead, validates the displayed JSON where available, and checks workflow-specific receipt semantics.
+For successful interactions, the primary metric is `uiLatencyMs`: monotonic elapsed time immediately before the submit-button click until the corresponding result is rendered and visible. The collector also records the HTTP resource timing exposed by Playwright, calculates UI overhead, validates the displayed JSON where available, and checks workflow-specific receipt semantics.
+
+Observation schema version 2 records failed interactions up to failure detection when no valid result is rendered. `latencyStop` distinguishes `rendered_result` from `failure_detected`. Diagnostic screenshots are excluded from the per-attempt interval; the existing repeat wall time can still include diagnostic overhead. HTTP failures do not wait for a successful-result element. They retain HTTP status, available browser request timing, content type, and the original body text, including non-JSON proxy errors. A failure after HTTP 200, such as a rendering timeout, also retains this evidence. `httpDurationMs` is browser request timing, not exclusive API or ledger processing time.
+
+`semanticValidationPerformed=false` distinguishes transport, parsing and UI failures from a rendered response whose business semantics were checked. For compatibility, `semanticCorrect` remains false when no semantic result could be validated. This does not establish an incorrect authorization decision. `failureStage` identifies the observation stage; it does not identify the physical root cause. A failed write is not automatically retried, and its eventual ledger outcome requires transaction reconciliation.
+
+The 19,500-attempt cohort at commit `58cb303706756864d7d047918f86081f0fc7b27c` remains a frozen baseline. Schema version 2 changes failure observation and must be reported as a separate collector version. Successful latency summaries still exclude failed attempts. The collector source hash and observation schema version are recorded in `ENVIRONMENT.json`; untimed setup failures retain their response details in `RUN_METADATA.json` under `fatalEvidence`.
+
+Run the deterministic error-path regressions without starting EAL, Docker or Chromium:
+
+```bash
+node --test services/ui/e2e/ui-workflow-collection.test.mjs
+```
+
+These tests execute the production measurement and setup functions with a simulated browser boundary. They cover JSON/plain-text HTTP failures, response and rendering failures, screenshot overhead, and successful granted/denied/audit behavior. They do not replace an integration smoke run against the deployed application.
 
 This is an end-to-end user-perceived measurement. It includes browser event handling, HTTP transport, API processing, FHIR/IPFS/Fabric work required by the selected workflow, response parsing, and React rendering. It must not be described as pure chaincode latency or pure backend latency.
 

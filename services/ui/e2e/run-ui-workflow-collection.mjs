@@ -8,9 +8,8 @@ import process from "node:process";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import { chromium } from "playwright";
-
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const OBSERVATION_SCHEMA_VERSION = 2;
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "../../..");
 const DEFAULT_PROTOCOL = path.join(
   REPO_ROOT,
@@ -396,7 +395,61 @@ async function fillConsent(page, patientPseudoId, purpose = "treatment") {
   await page.getByTestId("consent-valid-until").fill(window.end);
 }
 
-async function untimedUiAction({
+function emptyResponseDetails() {
+  return {
+    httpStatus: null,
+    httpDurationMs: null,
+    httpContentType: null,
+    responseBodyText: null,
+    responseBodyFormat: null,
+    failureStage: "request",
+    semanticValidationPerformed: false,
+    validationChecks: [],
+  };
+}
+
+// Keep transport evidence before parsing or waiting for the successful UI result.
+async function readWorkflowResponse(response, details) {
+  details.httpStatus = response.status();
+  details.httpContentType = response.headers()["content-type"] ?? null;
+  details.validationChecks = [{
+    name: "http_success",
+    passed: response.ok(),
+    actual: details.httpStatus,
+  }];
+  details.failureStage = "response_body";
+  try {
+    const failure = await response.finished();
+    if (failure) throw failure;
+  } finally {
+    const timing = response.request().timing();
+    details.httpDurationMs = Number.isFinite(timing.responseEnd) && timing.responseEnd >= 0
+      ? round(timing.responseEnd)
+      : null;
+  }
+
+  details.responseBodyText = await response.text();
+  let body;
+  try {
+    body = JSON.parse(details.responseBodyText);
+    details.responseBodyFormat = "json";
+  } catch {
+    details.responseBodyFormat = "text";
+  }
+
+  if (!response.ok()) {
+    details.failureStage = "http";
+    throw new Error(`HTTP ${details.httpStatus}: ${details.responseBodyText.slice(0, 2000)}`);
+  }
+  if (details.responseBodyFormat !== "json") {
+    details.failureStage = "response_json";
+    details.validationChecks.push({ name: "response_json", passed: false });
+    throw new Error(`Expected a JSON workflow response, received HTTP ${details.httpStatus} with a non-JSON body`);
+  }
+  return body;
+}
+
+export async function untimedUiAction({
   page,
   operation,
   patientPseudoId,
@@ -404,21 +457,24 @@ async function untimedUiAction({
   resultTestId,
   timeout,
 }) {
-  const responsePromise = page.waitForResponse(
-    (response) => operationResponseMatches(operation, response, patientPseudoId),
-    { timeout },
-  );
-
-  await page.getByTestId(triggerTestId).click();
-  const response = await responsePromise;
-  await response.finished();
-  await page.getByTestId(resultTestId).waitFor({ state: "visible", timeout });
-
-  const body = await response.json();
-  if (!response.ok()) {
-    throw new Error(`Untimed UI setup failed with HTTP ${response.status()}: ${JSON.stringify(body)}`);
+  const details = emptyResponseDetails();
+  try {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (candidate) => operationResponseMatches(operation, candidate, patientPseudoId),
+        { timeout },
+      ),
+      page.getByTestId(triggerTestId).click(),
+    ]);
+    const body = await readWorkflowResponse(response, details);
+    details.failureStage = "ui_result";
+    await page.getByTestId(resultTestId).waitFor({ state: "visible", timeout });
+    return body;
+  } catch (error) {
+    const failure = new Error(`Untimed UI setup failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    failure.uiEvidence = { ...details, patientPseudoId, endpoint: operation.endpoint };
+    throw failure;
   }
-  return body;
 }
 
 async function createConsentThroughUi(page, config, patientPseudoId) {
@@ -586,7 +642,7 @@ async function prepareMeasuredCase({
   throw new Error(`Unsupported operation ${operation.id}`);
 }
 
-async function measurePreparedCase({
+export async function measurePreparedCase({
   session,
   operation,
   config,
@@ -598,17 +654,20 @@ async function measurePreparedCase({
   const { page } = session;
   const startedAt = new Date().toISOString();
   const startedMono = performance.now();
+  const details = emptyResponseDetails();
+  let responseEvidence = null;
 
   try {
-    const responsePromise = page.waitForResponse(
-      (response) => operationResponseMatches(operation, response, patientPseudoId),
-      { timeout: config.timeout },
-    );
-
-    await page.getByTestId(prepared.triggerTestId).click();
-    const response = await responsePromise;
-    await response.finished();
-    const body = await response.json();
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (candidate) => operationResponseMatches(operation, candidate, patientPseudoId),
+        { timeout: config.timeout },
+      ),
+      page.getByTestId(prepared.triggerTestId).click(),
+    ]);
+    const body = await readWorkflowResponse(response, details);
+    responseEvidence = compactEvidence(operation, body);
+    details.failureStage = "ui_result";
 
     const result = page.getByTestId(prepared.resultTestId);
     await result.waitFor({ state: "visible", timeout: config.timeout });
@@ -636,6 +695,7 @@ async function measurePreparedCase({
     }
 
     const finishedMono = performance.now();
+    const finishedAt = new Date().toISOString();
     let displayedBody = null;
     let uiEventCount = null;
 
@@ -645,11 +705,9 @@ async function measurePreparedCase({
       uiEventCount = Number(await page.getByTestId("audit-event-count").innerText());
     }
 
-    const timing = response.request().timing();
-    const httpDurationMs = Number.isFinite(timing.responseEnd) && timing.responseEnd >= 0
-      ? round(timing.responseEnd)
-      : null;
+    const httpDurationMs = details.httpDurationMs;
     const uiLatencyMs = round(finishedMono - startedMono);
+    details.failureStage = "semantic_validation";
     const validation = validateResponse(
       operation,
       body,
@@ -661,8 +719,9 @@ async function measurePreparedCase({
 
     return {
       ...identity,
+      ...details,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt,
       patientPseudoId,
       success: response.ok() && validation.passed,
       semanticCorrect: validation.passed,
@@ -670,12 +729,19 @@ async function measurePreparedCase({
       httpDurationMs,
       uiOverheadMs: httpDurationMs === null ? null : round(uiLatencyMs - httpDurationMs),
       httpStatus: response.status(),
-      responseEvidence: compactEvidence(operation, body),
+      responseEvidence,
       validationChecks: validation.checks,
+      semanticValidationPerformed: true,
+      failureStage: validation.passed ? null : "semantic_validation",
+      latencyStop: "rendered_result",
+      responseBodyText: validation.passed ? null : details.responseBodyText,
       error: validation.passed ? null : "Semantic validation failed",
       screenshot: null,
     };
   } catch (error) {
+    // Diagnostic I/O must not inflate the recorded time to failure detection.
+    const finishedMono = performance.now();
+    const finishedAt = new Date().toISOString();
     const failureName = [
       operation.id,
       `c${identity.clients}`,
@@ -684,24 +750,29 @@ async function measurePreparedCase({
       `i${identity.attempt}`,
     ].join("-");
     const screenshotPath = path.join(failureDirectory, `${failureName}.png`);
-    await fs.mkdir(failureDirectory, { recursive: true });
-    await page.screenshot({ path: screenshotPath, fullPage: true }).catch(() => {});
+    let screenshot = null;
+    try {
+      await fs.mkdir(failureDirectory, { recursive: true });
+      await page.screenshot({ path: screenshotPath, fullPage: true, timeout: 10000 });
+      screenshot = path.relative(config.outputRoot, screenshotPath);
+    } catch {
+      // Preserve the measured failure even when diagnostics cannot be written.
+    }
 
     return {
       ...identity,
+      ...details,
       startedAt,
-      finishedAt: new Date().toISOString(),
+      finishedAt,
       patientPseudoId,
       success: false,
       semanticCorrect: false,
-      uiLatencyMs: round(performance.now() - startedMono),
-      httpDurationMs: null,
+      uiLatencyMs: round(finishedMono - startedMono),
       uiOverheadMs: null,
-      httpStatus: null,
-      responseEvidence: null,
-      validationChecks: [],
+      responseEvidence,
+      latencyStop: "failure_detected",
       error: error instanceof Error ? error.message : String(error),
-      screenshot: path.relative(config.outputRoot, screenshotPath),
+      screenshot,
     };
   }
 }
@@ -858,6 +929,11 @@ async function collectEnvironment(config, browserVersion, protocolPath) {
 
   return {
     capturedAt: new Date().toISOString(),
+    collector: {
+      path: path.relative(REPO_ROOT, fileURLToPath(import.meta.url)),
+      sha256: await sha256File(fileURLToPath(import.meta.url)),
+      observationSchemaVersion: OBSERVATION_SCHEMA_VERSION,
+    },
     git: {
       branch: runCommand("git", ["branch", "--show-current"]),
       commit: runCommand("git", ["rev-parse", "HEAD"]),
@@ -937,6 +1013,7 @@ async function runCollection(config, protocol) {
   let fatalError = null;
 
   try {
+    const { chromium } = await import("playwright");
     browser = await chromium.launch({
       headless: !config.headed,
       args: ["--disable-dev-shm-usage"],
@@ -1221,6 +1298,8 @@ async function runCollection(config, protocol) {
     "repeat", "clientIndex", "attempt", "startedAt", "finishedAt", "patientPseudoId",
     "success", "semanticCorrect", "uiLatencyMs", "httpDurationMs", "uiOverheadMs",
     "httpStatus", "responseEvidence", "error", "screenshot",
+    "httpContentType", "responseBodyText", "responseBodyFormat", "failureStage",
+    "semanticValidationPerformed", "latencyStop", "validationChecks",
   ];
   const summaryColumns = [
     "operationId", "workflow", "scenario", "completionScope", "clients", "repeats",
@@ -1250,6 +1329,12 @@ async function runCollection(config, protocol) {
     * config.repeats;
   const failureCount = allRecords.filter((record) => !record.success).length;
   const runMetadata = {
+    observationSchemaVersion: OBSERVATION_SCHEMA_VERSION,
+    latencyTiming: {
+      successfulAttempts: "trigger to rendered result",
+      failedAttempts: "rendered result if present, otherwise failure detection; excludes diagnostic screenshots",
+      failedHttpResponseDoesNotWaitForSuccessElement: true,
+    },
     runId: config.runId,
     capturedAt: new Date().toISOString(),
     mode: config.mode,
@@ -1270,6 +1355,7 @@ async function runCollection(config, protocol) {
     observedMeasuredAttempts: allRecords.length,
     failureCount,
     fatalError: fatalError instanceof Error ? fatalError.stack : fatalError ? String(fatalError) : null,
+    fatalEvidence: fatalError?.uiEvidence ?? null,
     environment,
     nextAction: failureCount === 0 && !fatalError
       ? "REVIEW_UI_WORKFLOW_DATASET"
@@ -1364,7 +1450,9 @@ async function main() {
   await runCollection(config, protocol);
 }
 
-main().catch((error) => {
-  process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
+    process.exitCode = 1;
+  });
+}

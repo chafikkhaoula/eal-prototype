@@ -1,21 +1,7 @@
-from datetime import datetime, timezone
 from typing import Any
 
-from app.clients.fabric import (
-    create_consent_policy,
-    get_active_consent_policy,
-    revoke_consent_policy,
-    update_consent_policy,
-)
-
-
-def _now_utc_z() -> str:
-    return (
-        datetime.now(timezone.utc)
-        .replace(microsecond=0)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
+from app.clients.fabric import get_active_consent_policy
+from app.services.atomic_consent import mutate_consent_and_receipt
 
 
 def _normalize_policy_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -54,7 +40,6 @@ def _normalize_policy_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "enabled": bool(payload.get("enabled", True)),
         "validFrom": payload.get("validFrom"),
         "validUntil": payload.get("validUntil"),
-        "updatedAt": _now_utc_z(),
     }
 
 
@@ -78,22 +63,7 @@ def upsert_consent_policy(
         policy_input["patientPseudoId"]
     )
 
-    if current_policy is None:
-        create_consent_policy(policy_input)
-    else:
-        update_consent_policy(policy_input)
-
-    stored_policy = get_consent_policy(
-        policy_input["patientPseudoId"]
-    )
-
-    if stored_policy is None:
-        raise RuntimeError(
-            "Consent transaction completed, but the policy "
-            "could not be read from Fabric world state"
-        )
-
-    return stored_policy
+    return mutate_consent_and_receipt(policy_input, current_policy)
 
 
 def revoke_consent(
@@ -116,17 +86,4 @@ def revoke_consent(
             f"Consent policy for patient {patient_id} is already revoked"
         )
 
-    revoke_consent_policy(
-        patient_pseudo_id=patient_id,
-        updated_at=_now_utc_z(),
-    )
-
-    revoked_policy = get_consent_policy(patient_id)
-
-    if revoked_policy is None:
-        raise RuntimeError(
-            "Consent revocation completed, but the policy "
-            "could not be read from Fabric world state"
-        )
-
-    return revoked_policy
+    return mutate_consent_and_receipt(None, current_policy)

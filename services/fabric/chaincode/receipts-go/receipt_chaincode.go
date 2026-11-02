@@ -19,28 +19,33 @@ type SmartContract struct {
 }
 
 type Receipt struct {
-	DocType          string `json:"docType"`
-	ID               string `json:"id"`
-	PatientPseudoID  string `json:"patientPseudoId"`
-	EventType        string `json:"eventType"`
-	BundleCID        string `json:"bundleCID"`
-	FileCID          string `json:"fileCID"`
-	Decision         string `json:"decision"`
-	Reason           string `json:"reason"`
-	RequestOrg       string `json:"requestOrg"`
-	ResourceType     string `json:"resourceType"`
-	Purpose          string `json:"purpose"`
-	PolicyVersion    string `json:"policyVersion"`
-	ValidFrom        string `json:"validFrom"`
-	ValidUntil       string `json:"validUntil"`
-	ProfileVersion   string `json:"profileVersion"`
-	ValidationPassed bool   `json:"validationPassed"`
-	TxTimestamp      string `json:"txTimestamp"`
-	TxID             string `json:"txId,omitempty" metadata:",optional"`
-	IssuerMSPID      string `json:"issuerMSPID,omitempty" metadata:",optional"`
-	IssuerID         string `json:"issuerId,omitempty" metadata:",optional"`
-	IssuerCertSHA256 string `json:"issuerCertificateSHA256,omitempty" metadata:",optional"`
-	EvaluationMethod string `json:"evaluationMethod,omitempty" metadata:",optional"`
+	DocType                    string `json:"docType"`
+	ID                         string `json:"id"`
+	PatientPseudoID            string `json:"patientPseudoId"`
+	EventType                  string `json:"eventType"`
+	BundleCID                  string `json:"bundleCID"`
+	FileCID                    string `json:"fileCID"`
+	Decision                   string `json:"decision"`
+	Reason                     string `json:"reason"`
+	RequestOrg                 string `json:"requestOrg"`
+	ResourceType               string `json:"resourceType"`
+	Purpose                    string `json:"purpose"`
+	PolicyVersion              string `json:"policyVersion"`
+	ValidFrom                  string `json:"validFrom"`
+	ValidUntil                 string `json:"validUntil"`
+	ProfileVersion             string `json:"profileVersion"`
+	ValidationPassed           bool   `json:"validationPassed"`
+	TxTimestamp                string `json:"txTimestamp"`
+	TxID                       string `json:"txId,omitempty" metadata:",optional"`
+	IssuerMSPID                string `json:"issuerMSPID,omitempty" metadata:",optional"`
+	IssuerID                   string `json:"issuerId,omitempty" metadata:",optional"`
+	IssuerCertSHA256           string `json:"issuerCertificateSHA256,omitempty" metadata:",optional"`
+	EvaluationMethod           string `json:"evaluationMethod,omitempty" metadata:",optional"`
+	MutationMethod             string `json:"mutationMethod,omitempty" metadata:",optional"`
+	PolicySnapshotJSON         string `json:"policySnapshotJSON,omitempty" metadata:",optional"`
+	PolicyHash                 string `json:"policyHash,omitempty" metadata:",optional"`
+	PreviousPolicySnapshotJSON string `json:"previousPolicySnapshotJSON,omitempty" metadata:",optional"`
+	PreviousPolicyHash         string `json:"previousPolicyHash,omitempty" metadata:",optional"`
 }
 
 type ConsentPolicy struct {
@@ -117,210 +122,32 @@ func (s *SmartContract) GetActiveConsent(
 	return &policy, nil
 }
 
-func (s *SmartContract) CreateConsent(
-	ctx contractapi.TransactionContextInterface,
-	patientPseudoId string,
-	allowedOrgsJSON string,
-	resourceTypesJSON string,
-	purpose string,
-	enabled string,
-	validFrom string,
-	validUntil string,
-	updatedAt string,
+// Legacy write entry points remain discoverable, but cannot bypass atomic receipts.
+func (s *SmartContract) CreateConsent(ctx contractapi.TransactionContextInterface,
+	patientPseudoId, allowedOrgsJSON, resourceTypesJSON, purpose, enabled, validFrom, validUntil, updatedAt string,
 ) (*ConsentPolicy, error) {
 	if _, err := requireGatewayWriter(ctx); err != nil {
 		return nil, err
 	}
-	if patientPseudoId == "" {
-		return nil, fmt.Errorf("patientPseudoId is required")
-	}
-	if allowedOrgsJSON == "" {
-		return nil, fmt.Errorf("allowedOrgs is required")
-	}
-	if resourceTypesJSON == "" {
-		return nil, fmt.Errorf("resourceTypes is required")
-	}
-	if purpose == "" {
-		return nil, fmt.Errorf("purpose is required")
-	}
-	if updatedAt == "" {
-		return nil, fmt.Errorf("updatedAt is required")
-	}
-
-	key := consentKey(patientPseudoId)
-
-	existing, err := ctx.GetStub().GetState(key)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil {
-		return nil, fmt.Errorf("consent policy for patient %s already exists", patientPseudoId)
-	}
-
-	var allowedOrgs []string
-	if err := json.Unmarshal([]byte(allowedOrgsJSON), &allowedOrgs); err != nil {
-		return nil, fmt.Errorf("invalid allowedOrgs JSON: %v", err)
-	}
-	if len(allowedOrgs) == 0 {
-		return nil, fmt.Errorf("allowedOrgs must not be empty")
-	}
-
-	var resourceTypes []string
-	if err := json.Unmarshal([]byte(resourceTypesJSON), &resourceTypes); err != nil {
-		return nil, fmt.Errorf("invalid resourceTypes JSON: %v", err)
-	}
-	if len(resourceTypes) == 0 {
-		return nil, fmt.Errorf("resourceTypes must not be empty")
-	}
-
-	policy := ConsentPolicy{
-		DocType:         "consentPolicy",
-		PatientPseudoID: patientPseudoId,
-		AllowedOrgs:     allowedOrgs,
-		ResourceTypes:   resourceTypes,
-		Purpose:         purpose,
-		Enabled:         parseBoolString(enabled),
-		ValidFrom:       validFrom,
-		ValidUntil:      validUntil,
-		Version:         1,
-		UpdatedAt:       updatedAt,
-	}
-
-	policyJSON, err := json.Marshal(policy)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := ctx.GetStub().PutState(key, policyJSON); err != nil {
-		return nil, err
-	}
-
-	return &policy, nil
+	return nil, fmt.Errorf("legacy consent writes require UpsertConsentAndCreateReceipt")
 }
 
-func (s *SmartContract) UpdateConsent(
-	ctx contractapi.TransactionContextInterface,
-	patientPseudoId string,
-	allowedOrgsJSON string,
-	resourceTypesJSON string,
-	purpose string,
-	enabled string,
-	validFrom string,
-	validUntil string,
-	updatedAt string,
+func (s *SmartContract) UpdateConsent(ctx contractapi.TransactionContextInterface,
+	patientPseudoId, allowedOrgsJSON, resourceTypesJSON, purpose, enabled, validFrom, validUntil, updatedAt string,
 ) (*ConsentPolicy, error) {
 	if _, err := requireGatewayWriter(ctx); err != nil {
 		return nil, err
 	}
-	if patientPseudoId == "" {
-		return nil, fmt.Errorf("patientPseudoId is required")
-	}
-	if allowedOrgsJSON == "" {
-		return nil, fmt.Errorf("allowedOrgs is required")
-	}
-	if resourceTypesJSON == "" {
-		return nil, fmt.Errorf("resourceTypes is required")
-	}
-	if purpose == "" {
-		return nil, fmt.Errorf("purpose is required")
-	}
-	if updatedAt == "" {
-		return nil, fmt.Errorf("updatedAt is required")
-	}
-
-	current, err := s.GetActiveConsent(ctx, patientPseudoId)
-	if err != nil {
-		return nil, err
-	}
-
-	var allowedOrgs []string
-	if err := json.Unmarshal([]byte(allowedOrgsJSON), &allowedOrgs); err != nil {
-		return nil, fmt.Errorf("invalid allowedOrgs JSON: %v", err)
-	}
-	if len(allowedOrgs) == 0 {
-		return nil, fmt.Errorf("allowedOrgs must not be empty")
-	}
-
-	var resourceTypes []string
-	if err := json.Unmarshal([]byte(resourceTypesJSON), &resourceTypes); err != nil {
-		return nil, fmt.Errorf("invalid resourceTypes JSON: %v", err)
-	}
-	if len(resourceTypes) == 0 {
-		return nil, fmt.Errorf("resourceTypes must not be empty")
-	}
-
-	updated := ConsentPolicy{
-		DocType:         "consentPolicy",
-		PatientPseudoID: patientPseudoId,
-		AllowedOrgs:     allowedOrgs,
-		ResourceTypes:   resourceTypes,
-		Purpose:         purpose,
-		Enabled:         parseBoolString(enabled),
-		ValidFrom:       validFrom,
-		ValidUntil:      validUntil,
-		Version:         current.Version + 1,
-		UpdatedAt:       updatedAt,
-	}
-
-	updatedJSON, err := json.Marshal(updated)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := ctx.GetStub().PutState(consentKey(patientPseudoId), updatedJSON); err != nil {
-		return nil, err
-	}
-
-	return &updated, nil
+	return nil, fmt.Errorf("legacy consent writes require UpsertConsentAndCreateReceipt")
 }
 
-func (s *SmartContract) RevokeConsent(
-	ctx contractapi.TransactionContextInterface,
-	patientPseudoId string,
-	updatedAt string,
+func (s *SmartContract) RevokeConsent(ctx contractapi.TransactionContextInterface,
+	patientPseudoId, updatedAt string,
 ) (*ConsentPolicy, error) {
 	if _, err := requireGatewayWriter(ctx); err != nil {
 		return nil, err
 	}
-	if patientPseudoId == "" {
-		return nil, fmt.Errorf("patientPseudoId is required")
-	}
-	if updatedAt == "" {
-		return nil, fmt.Errorf("updatedAt is required")
-	}
-
-	current, err := s.GetActiveConsent(ctx, patientPseudoId)
-	if err != nil {
-		return nil, err
-	}
-
-	if !current.Enabled {
-		return nil, fmt.Errorf("consent policy for patient %s is already revoked", patientPseudoId)
-	}
-
-	revoked := ConsentPolicy{
-		DocType:         "consentPolicy",
-		PatientPseudoID: current.PatientPseudoID,
-		AllowedOrgs:     current.AllowedOrgs,
-		ResourceTypes:   current.ResourceTypes,
-		Purpose:         current.Purpose,
-		Enabled:         false,
-		ValidFrom:       current.ValidFrom,
-		ValidUntil:      current.ValidUntil,
-		Version:         current.Version + 1,
-		UpdatedAt:       updatedAt,
-	}
-
-	revokedJSON, err := json.Marshal(revoked)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := ctx.GetStub().PutState(consentKey(patientPseudoId), revokedJSON); err != nil {
-		return nil, err
-	}
-
-	return &revoked, nil
+	return nil, fmt.Errorf("legacy consent writes require RevokeConsentAndCreateReceipt")
 }
 
 func containsString(
@@ -522,6 +349,10 @@ func (s *SmartContract) EvaluateAccessAndCreateReceipt(
 	if err != nil {
 		return nil, err
 	}
+	policyJSON, policyHash, err := consentPolicySnapshot(policy)
+	if err != nil {
+		return nil, err
+	}
 
 	txTimestamp, err := ctx.GetStub().
 		GetTxTimestamp()
@@ -547,27 +378,29 @@ func (s *SmartContract) EvaluateAccessAndCreateReceipt(
 	}
 
 	receipt := Receipt{
-		DocType:          "AccessReceipt",
-		ID:               id,
-		PatientPseudoID:  patientPseudoId,
-		EventType:        eventType,
-		BundleCID:        "",
-		FileCID:          "",
-		Decision:         decision,
-		Reason:           reason,
-		RequestOrg:       requestOrg,
-		ResourceType:     resourceType,
-		Purpose:          purpose,
-		PolicyVersion:    strconv.Itoa(policy.Version),
-		ValidFrom:        policy.ValidFrom,
-		ValidUntil:       policy.ValidUntil,
-		ProfileVersion:   profileVersion,
-		ValidationPassed: true,
-		TxID:             ctx.GetStub().GetTxID(),
-		IssuerMSPID:      issuer.MSPID,
-		IssuerID:         issuer.ID,
-		IssuerCertSHA256: issuer.CertificateSHA256,
-		EvaluationMethod: "EvaluateAccessAndCreateReceipt",
+		DocType:            "AccessReceipt",
+		ID:                 id,
+		PatientPseudoID:    patientPseudoId,
+		EventType:          eventType,
+		BundleCID:          "",
+		FileCID:            "",
+		Decision:           decision,
+		Reason:             reason,
+		RequestOrg:         requestOrg,
+		ResourceType:       resourceType,
+		Purpose:            purpose,
+		PolicyVersion:      strconv.Itoa(policy.Version),
+		ValidFrom:          policy.ValidFrom,
+		ValidUntil:         policy.ValidUntil,
+		ProfileVersion:     profileVersion,
+		ValidationPassed:   true,
+		TxID:               ctx.GetStub().GetTxID(),
+		IssuerMSPID:        issuer.MSPID,
+		IssuerID:           issuer.ID,
+		IssuerCertSHA256:   issuer.CertificateSHA256,
+		EvaluationMethod:   "EvaluateAccessAndCreateReceipt",
+		PolicySnapshotJSON: policyJSON,
+		PolicyHash:         policyHash,
 		TxTimestamp: evaluationTime.Format(
 			time.RFC3339Nano,
 		),
@@ -639,6 +472,10 @@ func (s *SmartContract) CreateReceipt(
 	if eventType == "ACCESS_GRANTED" || eventType == "ACCESS_DENIED" ||
 		decision == "GRANTED" || decision == "DENIED" {
 		return fmt.Errorf("access receipts and decisions require EvaluateAccessAndCreateReceipt")
+	}
+	if eventType == "CONSENT_CREATE" || eventType == "CONSENT_UPDATE" || eventType == "CONSENT_REVOKE" ||
+		decision == "CREATED" || decision == "UPDATED" || decision == "REVOKED" {
+		return fmt.Errorf("consent receipts and decisions require an atomic consent transaction")
 	}
 	issuer, err := requireGatewayWriter(ctx)
 	if err != nil {

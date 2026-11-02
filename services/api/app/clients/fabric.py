@@ -252,6 +252,8 @@ class FabricClient:
         function_name: str,
         arguments: list[str],
         timeout: int = 180,
+        *,
+        wait_for_event: bool = False,
     ) -> str:
         ctor = json.dumps(
             {
@@ -304,6 +306,7 @@ class FabricClient:
                 ),
                 "-c",
                 ctor,
+                *(["--waitForEvent", "--waitForEventTimeout", "45s"] if wait_for_event else []),
             ]
 
             try:

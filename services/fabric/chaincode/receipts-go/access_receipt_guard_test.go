@@ -287,18 +287,24 @@ func TestAccessErrorsDoNotWriteReceiptOrIndex(t *testing.T) {
 func TestGatewayCanStillManageConsentAndPublish(t *testing.T) {
 	contract := new(SmartContract)
 	ctx, stub := guardContext(t)
-	policy, err := contract.CreateConsent(ctx, "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "2026-06-01T12:00:00Z")
-	if err != nil || policy.Version != 1 {
+	created, err := contract.UpsertConsentAndCreateReceipt(ctx, "consent-created", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "0", "profile-test")
+	if err != nil || created.PolicyVersion != "1" {
 		t.Fatalf("create failed: %v", err)
 	}
-	stub.state[consentKey("patient-test")] = stub.writes[consentKey("patient-test")]
-	policy, err = contract.UpdateConsent(ctx, "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "2026-06-01T12:01:00Z")
-	if err != nil || policy.Version != 2 {
+	for k, v := range stub.writes {
+		stub.state[k] = v
+	}
+	stub.writes = map[string][]byte{}
+	updated, err := contract.UpsertConsentAndCreateReceipt(ctx, "consent-updated", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "1", "profile-test")
+	if err != nil || updated.PolicyVersion != "2" {
 		t.Fatalf("update failed: %v", err)
 	}
-	stub.state[consentKey("patient-test")] = stub.writes[consentKey("patient-test")]
-	policy, err = contract.RevokeConsent(ctx, "patient-test", "2026-06-01T12:02:00Z")
-	if err != nil || policy.Enabled || policy.Version != 3 {
+	for k, v := range stub.writes {
+		stub.state[k] = v
+	}
+	stub.writes = map[string][]byte{}
+	revoked, err := contract.RevokeConsentAndCreateReceipt(ctx, "consent-revoked", "patient-test", "2", "profile-test")
+	if err != nil || revoked.Decision != "REVOKED" || revoked.PolicyVersion != "3" {
 		t.Fatalf("revoke failed: %v", err)
 	}
 	if err := callGenericReceipt(contract, ctx, "PUBLISH", ""); err != nil {

@@ -1,5 +1,5 @@
 from collections import defaultdict
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from starlette.concurrency import run_in_threadpool
 from app.clients.fabric import get_patient_timeline
 from app.clients.ipfs import gateway_url_for_cid
@@ -58,7 +58,7 @@ def build_correlation_id(receipt: dict) -> str:
 def build_traceability(receipt: dict, role: str) -> dict:
     full = can_view_full(role)
     event_type = receipt.get("eventType", "")
-    actor_org = receipt.get("organizationId") or receipt.get("requestOrg", "")
+    actor_org = receipt.get("actorOrg") or receipt.get("organizationId") or receipt.get("requestOrg", "")
     bundle_cid = receipt.get("bundleCID", "")
     file_cid = receipt.get("fileCID", "")
     effective_cid = bundle_cid or file_cid
@@ -123,7 +123,7 @@ def timeline_item(receipt: dict, role: str, order_index: int) -> dict:
 
     cid = receipt.get("bundleCID", "") or receipt.get("fileCID", "")
     gateway_url = gateway_url_for_cid(cid) if full and cid else None
-    actor_org = receipt.get("organizationId") or receipt.get("requestOrg", "")
+    actor_org = receipt.get("actorOrg") or receipt.get("organizationId") or receipt.get("requestOrg", "")
 
     summary = event_type
     if event_type == "PUBLISH":
@@ -173,8 +173,12 @@ def enrich_links(timeline: list[dict]) -> list[dict]:
     by_correlation = defaultdict(list)
     by_policy = defaultdict(list)
     by_cid = defaultdict(list)
+    by_hash = defaultdict(list)
+    by_id = {item["id"]: item for item in timeline}
 
     for item in timeline:
+        if item["rawReceipt"].get("policyHash"):
+            by_hash[item["rawReceipt"]["policyHash"]].append(item["id"])
         corr = item["traceability"]["correlationId"]
         by_correlation[corr].append(item["id"])
 
@@ -192,6 +196,8 @@ def enrich_links(timeline: list[dict]) -> list[dict]:
         cid = item["traceability"].get("bundleCID") or item["traceability"].get("fileCID") or item.get("cid")
 
         item["links"] = {
+            "publicationEventId": item["rawReceipt"].get("publishReceiptId") if item["rawReceipt"].get("publishReceiptId") in by_id else None,
+            "samePolicyHashEventIds": [v for v in by_hash.get(item["rawReceipt"].get("policyHash"), []) if v != item["id"]],
             "correlationId": corr,
             "relatedEventIds": [x for x in by_correlation[corr] if x != item["id"]],
             "samePolicyEventIds": [x for x in by_policy.get(policy, []) if x != item["id"]],
@@ -224,6 +230,8 @@ def build_chain_summary(timeline: list[dict]) -> dict:
 async def audit(patientPseudoId: str, request: Request):
     payload = getattr(request.state, "user", {}) or {}
     role = payload.get("role", "user")
+    if patientPseudoId not in payload.get("patients", []):
+        raise HTTPException(status_code=403, detail="Patient outside enrolled scope")
 
     receipts = await run_in_threadpool(
         get_patient_timeline,

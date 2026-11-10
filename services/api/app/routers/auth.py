@@ -1,46 +1,25 @@
-from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel
-
-from app.core.auth import authenticate_user, create_access_token, verify_access_token
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+from app.core.auth import authenticate_user, create_access_token
 
 router = APIRouter()
-
-
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
 
+def public(user):
+    return {k:v for k,v in user.items() if k not in {"authVersion","sub","exp"}}
 
 @router.post("/auth/login")
 async def login(payload: LoginRequest):
-    user = authenticate_user(payload.username, payload.password)
+    try:
+        user = authenticate_user(payload.username, payload.password)
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
+        raise HTTPException(status_code=503, detail="Identity configuration unavailable") from error
     if not user:
         raise HTTPException(status_code=401, detail="Invalid username or password")
-
-    token = create_access_token(user)
-
-    return {
-        "status": "ok",
-        "token": token,
-        "user": user,
-    }
-
+    return {"status":"ok", "token":create_access_token(user), "user":public(user)}
 
 @router.get("/auth/me")
-async def me(authorization: str = Header(default="")):
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-
-    token = authorization.removeprefix("Bearer ").strip()
-    payload = verify_access_token(token)
-    if not payload:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-
-    return {
-        "status": "ok",
-        "user": {
-            "username": payload["sub"],
-            "role": payload["role"],
-            "allowedPages": payload["allowedPages"],
-        },
-    }
+async def me(request: Request):
+    return {"status":"ok", "user":public(request.state.user)}

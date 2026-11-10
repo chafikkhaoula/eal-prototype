@@ -269,11 +269,11 @@ async def run_publish():
         async def execute(i: int):
             payload = {
                 "patientPseudoId": (
-                    f"bench-publish-{i:05d}"
+                    os.environ["BENCHMARK_PATIENT"]
                 ),
                 "patientGender": "female",
                 "patientBirthDate": "1999-01-01",
-                "organizationId": "org-A",
+                "organizationId": os.environ["BENCHMARK_ORGANIZATION"],
                 "purpose": "treatment",
                 "observationCode": "29463-7",
                 "observationSystem": (
@@ -351,37 +351,10 @@ async def run_publish():
                     }
                 )
 
-        if scenario == "async":
-            t0 = time.perf_counter()
-
-            flush_response = await client.post(
-                f"{API_BASE}/flush",
-                headers=HEADERS,
-                timeout=None,
-            )
-
-            flush_ms = (
-                time.perf_counter() - t0
-            ) * 1000.0
-
-            if not flush_response.is_success:
-                error_count += 1
-                errors.append(
-                    {
-                        "iteration": "flush",
-                        "status_code": (
-                            flush_response.status_code
-                        ),
-                        "detail": (
-                            response_error_text(
-                                flush_response
-                            )
-                        ),
-                    }
-                )
 
     result = {
         "workflow": "publish",
+        "measurementBoundary": "HTTP response; async success is enqueue acknowledgement, not Fabric commitment",
         "scenario": scenario,
         "iterations": ITERATIONS,
         "clients": CLIENTS,
@@ -406,7 +379,7 @@ async def run_publish():
         )
 
     if errors:
-        result["errors"] = errors[:5]
+        result["errors"] = errors
 
     return result
 
@@ -560,7 +533,7 @@ async def run_consent():
     )
 
     if errors:
-        result["errors"] = errors[:5]
+        result["errors"] = errors
 
     return result
 
@@ -784,11 +757,11 @@ async def run_access():
     result["successful_rps"] = round(successful_rps, 3)
 
     if errors:
-        result["http_errors"] = errors[:5]
+        result["http_errors"] = errors
 
     if transport_errors:
         result["transport_errors"] = (
-            transport_errors[:5]
+            transport_errors
         )
 
     if unmatched_responses:
@@ -944,9 +917,7 @@ async def run_audit():
         timeout=None,
     ) as client:
 
-        patient_id = await seed_audit_data(
-            client
-        )
+        patient_id = os.environ["BENCHMARK_PATIENT"]
 
         async def execute(i: int):
             async def operation():
@@ -1116,12 +1087,14 @@ async def run_audit():
     )
 
     if errors:
-        result["errors"] = errors[:5]
+        result["errors"] = errors
 
     return result
 
 
 async def main():
+    if WORKFLOW not in {"publish", "audit"}:
+        raise ValueError("Use the signed client for consent/access measurements")
     if WORKFLOW == "publish":
         result = await run_publish()
 

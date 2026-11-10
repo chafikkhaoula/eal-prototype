@@ -454,9 +454,21 @@ def _consent_policy_matches(
     )
 
 
+def receipt_content_matches(stored, expected):
+    if not isinstance(stored,dict) or not stored.get("txId"):
+        return False
+    for key,value in expected.items():
+        target = "docType" if key == "receiptType" else key
+        if key in {"validFrom","validUntil"}:
+            value = value or ""
+        if stored.get(target) != value:
+            return False
+    return True
+
+
 def create_receipt(
     receipt: dict[str, Any],
-) -> str:
+) -> dict:
     invoke_output = fabric_client.invoke(
         "CreateReceipt",
         [
@@ -480,20 +492,16 @@ def create_receipt(
         ],
     )
 
-    fabric_client.wait_for_json_query(
+    stored_receipt = fabric_client.wait_for_json_query(
         "ReadReceipt",
         [receipt["id"]],
-        predicate=lambda stored: (
-            isinstance(stored, dict)
-            and str(stored.get("id", ""))
-            == str(receipt["id"])
-        ),
+        predicate=lambda stored: receipt_content_matches(stored, receipt),
         description=(
             f"receipt id={receipt['id']}"
         ),
     )
 
-    return invoke_output
+    return stored_receipt
 
 
 def get_patient_timeline(

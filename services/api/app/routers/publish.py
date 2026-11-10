@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from app.models.publish import PublishObservationRequest
 from app.services.bundle_builder import build_publish_observation_bundle
@@ -7,6 +7,11 @@ from app.clients.ipfs import add_json
 from app.services.publish_evidence import write_bundle_anchor
 
 router = APIRouter()
+
+def authorize_publication(request, patient, organization):
+    user = request.state.user
+    if patient not in user.get("patients", []) or organization != user.get("organization"):
+        raise HTTPException(status_code=403, detail="Publication differs from enrolled patient or institution scope")
 
 
 def validation_has_errors(operation_outcome: dict) -> bool:
@@ -19,7 +24,8 @@ def validation_has_errors(operation_outcome: dict) -> bool:
 
 
 @router.post("/publish-event")
-async def publish_event(payload: PublishObservationRequest):
+async def publish_event(payload: PublishObservationRequest, request: Request):
+    authorize_publication(request, payload.patientPseudoId, payload.organizationId)
     bundle = build_publish_observation_bundle(payload)
 
     validation_result = await validate_bundle(bundle)
@@ -48,7 +54,7 @@ async def publish_event(payload: PublishObservationRequest):
     )
 
     return {
-        "status": "ok",
+        "status": "committed",
         "validationPassed": True,
         "bundleCID": bundle_cid,
         "bundleSize": ipfs_result.get("Size"),

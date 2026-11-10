@@ -2,7 +2,9 @@ import json
 from typing import Any
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
+from app.clients.fabric import read_receipt
 
 from app.clients.ipfs import (
     cat_cid,
@@ -189,3 +191,22 @@ async def view_cid(cid: str):
     response["summary"] = {"message": "JSON array or scalar content detected."}
     response["rawJson"] = data
     return response
+
+@router.get("/verify-receipt/{receipt_id}")
+async def verify_receipt(receipt_id: str, request: Request, targetPart: str = "bundle"):
+    if targetPart not in {"file","bundle"}:
+        raise HTTPException(status_code=400,detail="Select file or bundle")
+    try:
+        receipt = await run_in_threadpool(read_receipt,receipt_id)
+    except Exception as error:
+        raise HTTPException(status_code=503,detail="Publication receipt unavailable") from error
+    if receipt.get("docType") != "PublishReceipt" or receipt.get("eventType") != "PUBLISH" or receipt.get("validationPassed") is not True:
+        raise HTTPException(status_code=400,detail="A validated publication receipt is required")
+    if receipt.get("patientPseudoId") not in request.state.user.get("patients",[]):
+        raise HTTPException(status_code=403,detail="Patient outside enrolled scope")
+    cid = receipt.get("fileCID" if targetPart == "file" else "bundleCID")
+    if not cid:
+        raise HTTPException(status_code=400,detail="Receipt has no selected content part")
+    result = await verify_cid(cid)
+    return {**result,"receiptId":receipt_id,"patientPseudoId":receipt["patientPseudoId"],"targetPart":targetPart,
+            "associationVerified":True,"txId":receipt.get("txId")}

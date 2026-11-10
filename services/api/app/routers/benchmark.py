@@ -4,13 +4,14 @@ import os
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 router = APIRouter()
 
 
 class BenchmarkRunRequest(BaseModel):
+    patientPseudoId: str = Field(min_length=1, max_length=128)
     workflow: Literal[
         "publish",
         "consent",
@@ -44,6 +45,7 @@ def _runner_path() -> str:
 @router.post("/benchmark/run")
 async def run_benchmark(
     payload: BenchmarkRunRequest,
+    request: Request,
     authorization: str = Header(default=""),
 ):
     if not authorization.startswith("Bearer "):
@@ -62,7 +64,16 @@ async def run_benchmark(
             detail="Invalid bearer token",
         )
 
+    if payload.workflow in {"consent", "access"}:
+        raise HTTPException(status_code=400, detail="Use scripts/security/signed_client.py; actor private keys never belong in the gateway benchmark process")
+    if payload.patientPseudoId not in request.state.user.get("patients", []):
+        raise HTTPException(status_code=403, detail="Patient outside enrolled scope")
+    scenarios = (None, "sync", "async") if payload.workflow == "publish" else (None, "timeline_only")
+    if payload.scenario not in scenarios:
+        raise HTTPException(status_code=400, detail="Unsupported current diagnostic scenario")
     env = os.environ.copy()
+    env["BENCHMARK_PATIENT"] = payload.patientPseudoId
+    env["BENCHMARK_ORGANIZATION"] = request.state.user["organization"]
 
     env["BENCHMARK_API_BASE"] = (
         "http://localhost:8000"

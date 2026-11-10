@@ -42,3 +42,10 @@ services/ui/app/**/*.backup-*
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Local enrollment secrets and runtime outbox
+services/api/data/identity/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.eal-key.json

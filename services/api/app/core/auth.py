@@ -1,175 +1,102 @@
+"""Operator-enrolled local authentication; no built-in accounts or signing secret."""
 import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
 import time
-from typing import Any
+from app.core.config import settings
 
-
-AUTH_SECRET = "eal-local-auth-secret"
-TOKEN_TTL_SECONDS = 12 * 60 * 60
-
-ROLE_TO_ALLOWED_PAGES = {
-    "Clinician": ["/publish"],
-    "ConsentManager": ["/consent"],
-    "Requester": ["/access"],
-    "Auditor": ["/audit"],
-    "Researcher": ["/benchmark"],
-    "Admin": ["/publish", "/consent", "/access", "/audit", "/benchmark"],
-}
-
-USERS = {
-    "clinician1": {
-        "username": "clinician1",
-        "password": "demo123",
-        "role": "Clinician",
-    },
-    "consent1": {
-        "username": "consent1",
-        "password": "demo123",
-        "role": "ConsentManager",
-    },
-    "requester1": {
-        "username": "requester1",
-        "password": "demo123",
-        "role": "Requester",
-    },
-    "auditor1": {
-        "username": "auditor1",
-        "password": "demo123",
-        "role": "Auditor",
-    },
-    "research1": {
-        "username": "research1",
-        "password": "demo123",
-        "role": "Researcher",
-    },
-    "admin1": {
-        "username": "admin1",
-        "password": "demo123",
-        "role": "Admin",
-    },
-}
-
-OPEN_EXACT_PATHS = {
-    "/",
-    "/auth/login",
-}
-
-OPEN_PREFIXES = (
-    "/health",
-    "/docs",
-    "/redoc",
-    "/openapi.json",
-)
-
+TOKEN_TTL_SECONDS = 3600
+ROLE_TO_ALLOWED_PAGES = {"Clinician":["/publish"], "ConsentManager":["/consent"], "Requester":["/access"],
+                         "Auditor":["/audit"], "Researcher":[], "Admin":["/publish","/consent","/access","/audit"]}
+OPEN_EXACT_PATHS = {"/", "/auth/login"}
+OPEN_PREFIXES = ("/health", "/docs", "/redoc", "/openapi.json")
 API_ROLE_RULES = [
-    ("/publish-event-async", {"Clinician", "Researcher", "Admin"}),
-    ("/publish-event", {"Clinician", "Researcher", "Admin"}),
-    ("/publish-document", {"Clinician", "Admin"}),
-    ("/ipfs/add-file", {"Clinician", "Admin"}),
-    ("/consent", {"ConsentManager", "Researcher", "Admin"}),
-    ("/access-request", {"Requester", "Researcher", "Admin"}),
-    ("/audit/", {"Auditor", "Admin"}),
-    ("/verify-cid/", {"Auditor", "Admin"}),
-    ("/view-cid/", {"Auditor", "Admin"}),
-    ("/benchmark/run", {"Researcher", "Admin"}),
-    ("/flush", {"Researcher", "Admin"}),
-    ("/auth/me", {"Clinician", "ConsentManager", "Requester", "Auditor", "Researcher", "Admin"}),
+ ("/publish-event-async", {"Clinician","Admin"}), ("/publish-event", {"Clinician","Admin"}),
+ ("/publish-document", {"Clinician","Admin"}), ("/ipfs/add-file", {"Admin"}),
+ ("/consent", {"ConsentManager","Admin"}), ("/access-request", {"Requester","Admin"}),
+ ("/publications/", {"Requester","ConsentManager","Auditor","Admin"}),
+ ("/requests/", {"Requester","ConsentManager","Admin"}), ("/audit/", {"Auditor","Admin"}),
+ ("/verify-receipt/", {"Auditor","Admin"}), ("/verify-cid/", {"Admin"}), ("/view-cid/", {"Admin"}),
+ ("/benchmark/run", {"Admin"}), ("/flush", {"Researcher","Admin"}),
+ ("/queue/", {"Clinician","Researcher","Admin"}), ("/auth/me", set(ROLE_TO_ALLOWED_PAGES)),
 ]
 
+def _secret():
+    value = settings.EAL_AUTH_SECRET.encode()
+    if len(value) < 32:
+        raise RuntimeError("Identity configuration requires a random EAL_AUTH_SECRET of at least 32 bytes")
+    return value
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode("utf-8").rstrip("=")
+def _encode(value):
+    return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
+def _decode(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
-def _b64url_decode(data: str) -> bytes:
-    padding = "=" * (-len(data) % 4)
-    return base64.urlsafe_b64decode(data + padding)
+def _sign(body):
+    return _encode(hmac.new(_secret(), body.encode(), hashlib.sha256).digest())
 
+def _users():
+    from app.services.signed_requests import strict_loads
+    rows = strict_loads(Path(settings.EAL_AUTH_USERS_PATH).read_text())["users"]
+    users = {row["username"]:row for row in rows}
+    if len(users) != len(rows):
+        raise RuntimeError("Duplicate configured usernames")
+    return users
 
-def _sign(data: str) -> str:
-    digest = hmac.new(AUTH_SECRET.encode("utf-8"), data.encode("utf-8"), hashlib.sha256).digest()
-    return _b64url_encode(digest)
-
-
-def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
-    user = USERS.get(username)
-    if not user:
+def _public_user(row):
+    from app.services.signed_requests import load_registry
+    actor = load_registry()[0].get(row.get("actorId"))
+    if not row.get("enabled") or not actor or not actor.get("enabled") or row["role"] != actor["role"]:
         return None
+    return {"username":row["username"], "actorId":actor["actorId"], "role":actor["role"],
+            "organization":actor["organization"], "patients":actor["patients"], "publicKeySPKI":actor["publicKeySPKI"],
+            "profileVersion":settings.PROFILE_VERSION, "allowedPages":ROLE_TO_ALLOWED_PAGES.get(actor["role"], []),
+            "authVersion":hashlib.sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()}
 
-    if user["password"] != password:
+def authenticate_user(username, password):
+    _secret()
+    row = _users().get(username)
+    if not row:
+        hashlib.pbkdf2_hmac("sha256", password.encode(), b"EAL-unknown-user", 600000)
         return None
-
-    role = user["role"]
-    return {
-        "username": user["username"],
-        "role": role,
-        "allowedPages": ROLE_TO_ALLOWED_PAGES.get(role, []),
-    }
-
-
-def create_access_token(user: dict[str, Any]) -> str:
-    payload = {
-        "sub": user["username"],
-        "role": user["role"],
-        "allowedPages": user["allowedPages"],
-        "exp": int(time.time()) + TOKEN_TTL_SECONDS,
-    }
-
-    payload_part = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    signature_part = _sign(payload_part)
-    return f"{payload_part}.{signature_part}"
-
-
-def verify_access_token(token: str) -> dict[str, Any] | None:
     try:
-        payload_part, signature_part = token.split(".", 1)
-    except ValueError:
+        algorithm, iterations, salt, expected = row["passwordHash"].split("$")
+        if algorithm != "pbkdf2_sha256" or not 600000 <= int(iterations) <= 2000000:
+            return None
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), _decode(salt), int(iterations))
+        return _public_user(row) if hmac.compare_digest(actual, _decode(expected)) else None
+    except (KeyError, ValueError, TypeError):
         return None
 
-    expected_signature = _sign(payload_part)
-    if not hmac.compare_digest(signature_part, expected_signature):
-        return None
+def create_access_token(user):
+    body = _encode(json.dumps({"sub":user["username"], "authVersion":user["authVersion"], "iss":"EAL",
+                               "exp":int(time.time())+TOKEN_TTL_SECONDS},separators=(",", ":")).encode())
+    return body + "." + _sign(body)
 
+def verify_access_token(token):
     try:
-        payload = json.loads(_b64url_decode(payload_part).decode("utf-8"))
-    except Exception:
+        body, signature = token.split(".",1)
+        if not hmac.compare_digest(_sign(body), signature):
+            return None
+        payload = json.loads(_decode(body))
+        if payload.get("iss") != "EAL" or type(payload.get("exp")) is not int or payload["exp"] <= time.time():
+            return None
+        row = _users().get(payload.get("sub"))
+        user = _public_user(row) if row else None
+        if not user or not hmac.compare_digest(user["authVersion"], str(payload.get("authVersion", ""))):
+            return None
+        return {**user, "sub":user["username"], "exp":payload["exp"]}
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError):
         return None
 
-    exp = payload.get("exp")
-    if not isinstance(exp, int) or exp < int(time.time()):
-        return None
+def is_open_path(path):
+    return path in OPEN_EXACT_PATHS or any(path == prefix or path.startswith(prefix+"/") for prefix in OPEN_PREFIXES)
 
-    return payload
-
-
-def is_open_path(path: str) -> bool:
-    if path in OPEN_EXACT_PATHS:
-        return True
-
-    for prefix in OPEN_PREFIXES:
-        if path.startswith(prefix):
-            return True
-
-    return False
-
-
-def _path_matches(rule_path: str, current_path: str) -> bool:
-    if current_path == rule_path:
-        return True
-
-    if rule_path.endswith("/") and current_path.startswith(rule_path):
-        return True
-
-    if current_path.startswith(f"{rule_path}/"):
-        return True
-
-    return False
-
-
-def get_allowed_roles_for_path(path: str) -> set[str]:
-    for rule_path, roles in API_ROLE_RULES:
-        if _path_matches(rule_path, path):
+def get_allowed_roles_for_path(path):
+    for rule, roles in API_ROLE_RULES:
+        if path == rule or path.startswith(rule if rule.endswith("/") else rule+"/"):
             return roles
     return set()

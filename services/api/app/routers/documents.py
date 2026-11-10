@@ -1,11 +1,12 @@
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, Request
 from starlette.concurrency import run_in_threadpool
 from app.clients.hapi import submit_transaction_bundle, validate_bundle
-from app.clients.ipfs import add_file_bytes, add_json
+from app.clients.ipfs import add_file_bytes, add_json, compute_cid_for_bytes
 from app.services.bundle_builder import build_publish_document_bundle
 from app.services.publish_evidence import write_bundle_anchor, write_file_anchor
 from app.services.clinical_catalog import validate_document_fields, validate_gender, validate_purpose
 from app.services.upload_security import UploadValidationError, validate_upload
+from app.routers.publish import authorize_publication
 
 router = APIRouter()
 
@@ -40,7 +41,7 @@ async def ipfs_add_file(file: UploadFile = File(...)):
     )
 
     return {
-        "status": "ok",
+        "status": "stored",
         "name": result.get("Name"),
         "originalFileName": upload.original_filename,
         "storedFileName": upload.safe_filename,
@@ -53,6 +54,7 @@ async def ipfs_add_file(file: UploadFile = File(...)):
 
 @router.post("/publish-document")
 async def publish_document(
+    request: Request,
     patientPseudoId: str = Form(...),
     patientGender: str | None = Form(None),
     patientBirthDate: str | None = Form(None),
@@ -66,6 +68,7 @@ async def publish_document(
     submitToFhir: bool = Form(True),
     file: UploadFile = File(...),
 ):
+    authorize_publication(request, patientPseudoId, organizationId)
     try:
         validate_gender(patientGender)
         validate_purpose(purpose)
@@ -79,12 +82,8 @@ async def publish_document(
 
     upload = await read_secure_upload(file)
 
-    file_result = await add_file_bytes(
-        upload.safe_filename,
-        upload.content_type,
-        upload.content,
-    )
-    file_cid = file_result.get("Hash")
+    # Hash-only calculation adds/pins no clinical content before validation.
+    file_cid = await compute_cid_for_bytes(upload.content)
 
     bundle = build_publish_document_bundle(
         patient_pseudo_id=patientPseudoId,
@@ -112,6 +111,10 @@ async def publish_document(
             },
         )
 
+    file_result = await add_file_bytes(upload.safe_filename, upload.content_type, upload.content)
+    if file_result.get("Hash") != file_cid:
+        raise HTTPException(status_code=502, detail="Stored file CID differs from the validated reference")
+
     transaction_result = None
     if submitToFhir:
         transaction_result = await submit_transaction_bundle(bundle)
@@ -136,7 +139,7 @@ async def publish_document(
     )
 
     return {
-        "status": "ok",
+        "status": "committed",
         "validationPassed": True,
         "fileCID": file_cid,
         "bundleCID": bundle_cid,

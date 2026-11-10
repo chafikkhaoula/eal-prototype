@@ -41,7 +41,7 @@ async def authz_middleware(request: Request, call_next):
 
     allowed_roles = get_allowed_roles_for_path(path)
     if not allowed_roles:
-        return await call_next(request)
+        return JSONResponse(status_code=403, content={"detail": "Endpoint has no configured access policy"})
 
     authorization = request.headers.get("authorization", "")
     if not authorization.startswith("Bearer "):

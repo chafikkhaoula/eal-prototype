@@ -4,10 +4,8 @@ from app.services.evidence import normalize_receipt
 
 
 def _policy_version_for_patient(patient_pseudo_id: str) -> str:
-    policy = get_consent_policy(patient_pseudo_id)
-    if not policy:
-        return "0"
-    return str(policy["version"])
+    # Publication evidence does not assert a consent decision.
+    return "0"
 
 
 def write_bundle_anchor(
@@ -26,8 +24,7 @@ def write_bundle_anchor(
         resource_type=resource_type,
         purpose=purpose,
     )
-    create_receipt(receipt)
-    return receipt
+    return create_receipt(receipt)
 
 
 def write_file_anchor(
@@ -46,5 +43,4 @@ def write_file_anchor(
         resource_type=resource_type,
         purpose=purpose,
     )
-    create_receipt(receipt)
-    return receipt
+    return create_receipt(receipt)

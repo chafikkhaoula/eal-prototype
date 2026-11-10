@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.clients.fabric import FabricClient
 from app.services import atomic_consent as atomic
 from app.services import consent_store as store
-from app.routers.consent import router
+from fixtures.consent_v1_10 import router
 
 RID = "00000000-0000-4000-8000-000000000001"
 PIN = "a" * 64

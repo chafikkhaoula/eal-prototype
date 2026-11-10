@@ -36,6 +36,31 @@ Record the public registry SHA-256 and source diff. Run Go/API checks after prov
 
 ## 3. Prepare matching artifacts, then use a maintenance window
 
+For the enrolled `4910572` review worktree, the separate
+`scripts/security/prepare_activation_v2.py` helper prepares the exact inputs
+without stopping or replacing running services. Fetch the helper separately from
+the branch; do not reset or switch the provisioned worktree and lose its compiled
+public roster. Invoke it with `--repo`, the existing `--private-dir` and the
+previously recorded `--registry-sha256`.
+
+It requires the retained gateway pin and the same 1.10 / sequence 10 definition
+and application endorsement policy on all seven peers. It accepts only the
+reviewed source plus the exact generated public-registry constant, freezes Git
+tracked inputs, runs Go tests, packages through the existing Fabric peer CLI,
+builds distinct API/UI image tags, and runs API tests in the actual new image
+without network access. Passwords, identity files, untracked environment files
+and client key packages are excluded from these build/test contexts. It does
+not install or approve chaincode, commit a definition, start the new services,
+flush a queue or run a benchmark.
+
+The public `EAL_V2_ACTIVATION_PREPARATION_V1` report contains source/package/image
+digests, public enrollment and seven-peer configuration facts. Raw Docker
+inspection and build/test logs are retained in a protected preparation directory
+under `--private-dir`; do not upload or publish that private directory. Only a
+`PREPARED` report can serve as input to the subsequent coordinated activation.
+Preparation boundary tests use a simulated Docker/CLI runner; real builds,
+packaging and deployment remain operator-side checks.
+
 Build the API/UI images from the reviewed source, using the original deployment's environment plus the private operator configuration. The following prepares images; it does not upgrade Fabric:
 
 ```bash

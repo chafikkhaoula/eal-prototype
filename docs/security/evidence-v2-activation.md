@@ -61,7 +61,51 @@ under `--private-dir`; do not upload or publish that private directory. Only a
 Preparation boundary tests use a simulated Docker/CLI runner; real builds,
 packaging and deployment remain operator-side checks.
 
-Build the API/UI images from the reviewed source, using the original deployment's environment plus the private operator configuration. The following prepares images; it does not upgrade Fabric:
+### Activating an inspected PREPARED report
+
+`scripts/security/activate_prepared_v2.py` accepts `--report`, its reviewed
+`--report-sha256`, and a fresh public `--output` path. Extract this helper together
+with `prepare_activation_v2.py` and `lifecycle_v2_worker.py` into a separate
+operator directory. Keep the enrolled worktree and prepared source intact.
+
+The helper verifies the saved report, frozen source hashes, package digest and
+compiled public registry, image IDs/labels, current enrollment and original
+application/infrastructure identities. It requires the current local Docker Unix
+socket and Engine API 1.45. It copies only frozen scripts/profile and the server
+enrollment files into named runtime volumes; actor private packages and delivery
+credentials never enter a gateway image or mount. It preserves the original
+effective data/crypto/tool mounts through Docker `VolumesFrom`, including Docker
+Desktop's opaque WSL bind paths, and reads back mounts, ports, networks and DNS
+aliases before maintenance.
+
+It installs the exact package on seven peers, obtains and checks all four
+organizations' approvals, quiesces only the two application containers, saves a
+private API-data backup and commits the preserved application endorsement policy
+as 1.11 / sequence 11. It verifies propagation to seven peers before promoting
+the matching API/UI containers. Old application containers remain stopped as
+mount donors and recovery references; infrastructure containers and their volumes
+are not recreated. An interruption is resumed through the same preparation and
+private journal. Approval/commit intent is fsynced before transmission. A lost
+reply is reconciled by state queries; an unresolved submission stops for review
+and is never automatically sent again under another transaction ID.
+
+Acceptance at this stage checks server enrollment/logins, actual ledger reads,
+the unsigned contract/API rejection boundary, and HTTP UI/proxy health. It does
+not claim a rendered browser clinical workflow, new business transactions, a
+performance campaign, or an independently reviewed evidence window. Run the
+bounded signed workflow acceptance next. Lifecycle approvals and definition
+commit are real administrative ledger transactions even though the reported
+new-business-transaction count is zero.
+
+The activation regression tests simulate Docker/Fabric boundaries, including
+configuration preservation, collision handling and interrupted submissions; they
+do not replace operator-side activation evidence. Raw logs, administrator
+configuration, backup and journal remain protected under the preparation's
+private directory. Share only the public activation report.
+
+### Manual preparation alternative
+
+When not using the report-driven helpers above, build the API/UI images from the reviewed source, using the original deployment's environment plus the private operator configuration. The following prepares images; it does not upgrade Fabric:
 
 ```bash
 EAL_ORIGINAL_REPO="$HOME/projects/eal-prototype"

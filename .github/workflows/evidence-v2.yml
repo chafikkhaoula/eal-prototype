@@ -25,7 +25,7 @@ jobs:
       - run: python -m unittest discover -s services/api/tests -v
         env:
           PYTHONPATH: services/api:.
-      - name: Operator preparation boundaries (no Docker or network activation)
+      - name: Operator preparation and activation boundaries (simulated)
         run: python -m unittest discover -s scripts/security/tests -v
   contract-and-verifier:
     runs-on: ubuntu-24.04

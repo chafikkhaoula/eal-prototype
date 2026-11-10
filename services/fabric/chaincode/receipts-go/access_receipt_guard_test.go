@@ -161,7 +161,7 @@ func TestGatewayIdentityFailuresAreClosed(t *testing.T) {
 			identity := configuredGatewayIdentity(t)
 			test.mutate(identity)
 			ctx.SetClientIdentity(identity)
-			if _, err := new(SmartContract).EvaluateAccessAndCreateReceipt(ctx,
+			if _, err := new(SmartContract).evaluateAccessAndCreateReceipt(ctx,
 				"receipt-test", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test"); err == nil {
 				t.Fatal("untrusted identity accepted")
 			}
@@ -201,7 +201,7 @@ func TestAllWriteEntrypointsRequireGateway(t *testing.T) {
 			case "RevokeConsent":
 				_, err = contract.RevokeConsent(ctx, "patient-test", "2026-06-01T12:00:00Z")
 			case "EvaluateAccessAndCreateReceipt":
-				_, err = contract.EvaluateAccessAndCreateReceipt(ctx, "receipt-test", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test")
+				_, err = contract.evaluateAccessAndCreateReceipt(ctx, "receipt-test", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test")
 			}
 			if err == nil || !strings.Contains(err.Error(), "certificate mismatch") {
 				t.Fatalf("unguarded entrypoint: %v", err)
@@ -225,7 +225,7 @@ func TestEvaluatedAccessUsesLedgerPolicyAndAuthenticatedIssuer(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, stub := guardContext(t)
 			policy := putGuardPolicy(t, stub, func(p *ConsentPolicy) { p.Enabled = !test.disabled })
-			receipt, err := new(SmartContract).EvaluateAccessAndCreateReceipt(ctx,
+			receipt, err := new(SmartContract).evaluateAccessAndCreateReceipt(ctx,
 				"receipt-test", "patient-test", test.requestOrg, "Observation", "TREATMENT", "profile-test")
 			if err != nil {
 				t.Fatal(err)
@@ -276,7 +276,7 @@ func TestAccessErrorsDoNotWriteReceiptOrIndex(t *testing.T) {
 			case "duplicate receipt":
 				stub.state[receiptKey("receipt-test")] = []byte(`{"id":"receipt-test"}`)
 			}
-			_, err := new(SmartContract).EvaluateAccessAndCreateReceipt(ctx, "receipt-test", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test")
+			_, err := new(SmartContract).evaluateAccessAndCreateReceipt(ctx, "receipt-test", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test")
 			if err == nil || len(stub.writes) != 0 {
 				t.Fatal("invalid request wrote to the ledger")
 			}
@@ -284,10 +284,10 @@ func TestAccessErrorsDoNotWriteReceiptOrIndex(t *testing.T) {
 	}
 }
 
-func TestGatewayCanStillManageConsentAndPublish(t *testing.T) {
+func TestInternalAtomicAndPublishTransitionsRemainConsistent(t *testing.T) {
 	contract := new(SmartContract)
 	ctx, stub := guardContext(t)
-	created, err := contract.UpsertConsentAndCreateReceipt(ctx, "consent-created", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "0", "profile-test")
+	created, err := contract.upsertConsentAndCreateReceipt(ctx, "consent-created", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "0", "profile-test")
 	if err != nil || created.PolicyVersion != "1" {
 		t.Fatalf("create failed: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestGatewayCanStillManageConsentAndPublish(t *testing.T) {
 		stub.state[k] = v
 	}
 	stub.writes = map[string][]byte{}
-	updated, err := contract.UpsertConsentAndCreateReceipt(ctx, "consent-updated", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "1", "profile-test")
+	updated, err := contract.upsertConsentAndCreateReceipt(ctx, "consent-updated", "patient-test", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "1", "profile-test")
 	if err != nil || updated.PolicyVersion != "2" {
 		t.Fatalf("update failed: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestGatewayCanStillManageConsentAndPublish(t *testing.T) {
 		stub.state[k] = v
 	}
 	stub.writes = map[string][]byte{}
-	revoked, err := contract.RevokeConsentAndCreateReceipt(ctx, "consent-revoked", "patient-test", "2", "profile-test")
+	revoked, err := contract.revokeConsentAndCreateReceipt(ctx, "consent-revoked", "patient-test", "2", "profile-test")
 	if err != nil || revoked.Decision != "REVOKED" || revoked.PolicyVersion != "3" {
 		t.Fatalf("revoke failed: %v", err)
 	}
@@ -340,8 +340,8 @@ func TestGuardThroughFabricContractDispatcher(t *testing.T) {
 		parameters            []string
 		wantStatus            int32
 	}{
-		{"evaluated access", "EvaluateAccessAndCreateReceipt", gatewayMSPID,
-			[]string{"new-access", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test"}, 200},
+		{"unsigned access rejected", "EvaluateAccessAndCreateReceipt", gatewayMSPID,
+			[]string{"new-access", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile-test"}, 500},
 		{"manual access", "CreateReceipt", gatewayMSPID,
 			[]string{"manual-access", "patient-test", "ACCESS_GRANTED", "", "", "GRANTED", "Org1MSP", "Observation", "TREATMENT", "777", "profile-test", "true", "2099-01-01T00:00:00Z"}, 500},
 		{"different MSP", "EvaluateAccessAndCreateReceipt", gatewayMSPID + "-other",

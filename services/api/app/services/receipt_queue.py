@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sqlite3
+import time
 from app.core.config import settings
 
 def _insert(db, receipt):
@@ -12,14 +13,18 @@ def _insert(db, receipt):
         return
     db.execute("INSERT INTO outbox(id,payload,status) VALUES(?,?,'pending')",(receipt["id"],payload))
 
-def _connect():
-    path = Path(settings.RECEIPT_QUEUE_PATH+".sqlite3");path.parent.mkdir(parents=True,exist_ok=True)
-    db = sqlite3.connect(path,timeout=15,isolation_level=None);db.row_factory = sqlite3.Row
-    db.execute("PRAGMA journal_mode=WAL");db.execute("PRAGMA synchronous=FULL")
-    db.executescript("""CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,payload TEXT NOT NULL,status TEXT NOT NULL,
-                        attempts INTEGER NOT NULL DEFAULT 0,error TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
-                        CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY);""")
+def _initialize(path, timeout):
+    db = sqlite3.connect(path,timeout=timeout,isolation_level=None);db.row_factory = sqlite3.Row
     try:
+        # Switching journal mode can return SQLITE_BUSY without waiting for the
+        # connection busy timeout. Avoid the switch for an established WAL file.
+        if db.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+            if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
+                raise sqlite3.OperationalError("Durable outbox requires WAL journal mode")
+        db.execute("PRAGMA synchronous=FULL")
+        db.executescript("""CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,payload TEXT NOT NULL,status TEXT NOT NULL,
+                            attempts INTEGER NOT NULL DEFAULT 0,error TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                            CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY);""")
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM migrations WHERE name='json-v1'").fetchone():
             old = Path(settings.RECEIPT_QUEUE_PATH)
@@ -28,10 +33,26 @@ def _connect():
             for row in rows: _insert(db,row)
             db.execute("INSERT INTO migrations VALUES('json-v1')")
         db.execute("COMMIT")
+        db.execute("PRAGMA busy_timeout=15000")
     except BaseException:
         if db.in_transaction: db.execute("ROLLBACK")
         db.close();raise
     return db
+
+def _connect():
+    path = Path(settings.RECEIPT_QUEUE_PATH+".sqlite3");path.parent.mkdir(parents=True,exist_ok=True)
+    deadline = time.monotonic()+15
+    while True:
+        try:
+            return _initialize(path,max(.001,deadline-time.monotonic()))
+        except sqlite3.OperationalError as error:
+            code = getattr(error,"sqlite_errorcode",0) & 0xff
+            remaining = deadline-time.monotonic()
+            if code not in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED) or remaining <= 0:
+                raise
+            # Only idempotent connection/schema/migration initialization is
+            # retried. This path never sends a receipt or repeats a Fabric call.
+            time.sleep(min(.01,remaining))
 
 def enqueue_receipt(receipt):
     db = _connect()

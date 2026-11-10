@@ -8,7 +8,6 @@ import argparse
 import copy
 from datetime import datetime, timezone
 import fcntl
-import hashlib
 import http.client
 import io
 import json

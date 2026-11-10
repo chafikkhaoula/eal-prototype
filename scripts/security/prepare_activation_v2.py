@@ -21,7 +21,7 @@ from urllib.parse import urlsplit, urlunsplit
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-SOURCE_COMMIT = "49105728a7303d263b44797365973678c6d15430"
+SOURCE_COMMIT = "d2bdbccf1a9bf10adf3eb79358b3d49182d3e725"
 REGISTRY_POLICY = "services/fabric/chaincode/receipts-go/actor_registry_policy.go"
 CHAINCODE = "services/fabric/chaincode/receipts-go"
 MSPS = [f"Org{i}MSP" for i in range(1, 5)]

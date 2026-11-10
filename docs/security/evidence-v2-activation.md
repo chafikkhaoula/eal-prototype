@@ -9,7 +9,7 @@ Fetch the branch into an isolated review worktree so the existing deployment che
 ```bash
 cd "$HOME/projects/eal-prototype"
 git fetch origin eal-evidence-binding-v2
-git worktree add --detach "$HOME/projects/eal-v2-review" origin/eal-evidence-binding-v2
+git worktree add --detach "$HOME/projects/eal-v2-review" d2bdbccf1a9bf10adf3eb79358b3d49182d3e725
 cd "$HOME/projects/eal-v2-review"
 python3 scripts/security/preflight_v2.py
 ```
@@ -36,7 +36,8 @@ Record the public registry SHA-256 and source diff. Run Go/API checks after prov
 
 ## 3. Prepare matching artifacts, then use a maintenance window
 
-For the enrolled `4910572` review worktree, the separate
+For the reviewed application checkpoint `d2bdbcc` (including the outbox WAL
+initialization fix), the separate current
 `scripts/security/prepare_activation_v2.py` helper prepares the exact inputs
 without stopping or replacing running services. Fetch the helper separately from
 the branch; do not reset or switch the provisioned worktree and lose its compiled
@@ -53,6 +54,10 @@ and client key packages are excluded from these build/test contexts. It does
 not install or approve chaincode, commit a definition, start the new services,
 flush a queue or run a benchmark.
 
+Keep the application checkout at that exact checkpoint and use the current
+operator helpers from the branch in a separate directory. Their `SOURCE_COMMIT`
+guard intentionally rejects an arbitrary branch head.
+
 The public `EAL_V2_ACTIVATION_PREPARATION_V1` report contains source/package/image
 digests, public enrollment and seven-peer configuration facts. Raw Docker
 inspection and build/test logs are retained in a protected preparation directory
@@ -60,6 +65,29 @@ under `--private-dir`; do not upload or publish that private directory. Only a
 `PREPARED` report can serve as input to the subsequent coordinated activation.
 Preparation boundary tests use a simulated Docker/CLI runner; real builds,
 packaging and deployment remain operator-side checks.
+
+The earlier `4910572` preparation is superseded for activation: CI subsequently
+observed `SQLITE_BUSY` during concurrent first-time outbox initialization. The
+fix avoids switching an existing WAL database, closes failed initialization
+connections, and retries only idempotent initialization on SQLite BUSY/LOCKED
+codes. Ledger submissions are outside that retry path. Regression coverage adds
+an injected BUSY case, a non-contention failure and simultaneous initialization
+from three processes. Original failed CI/evidence remains part of the record.
+
+For an existing inspected 4910572 preparation, `refresh_activate_v2.py` accepts
+`--previous-report` and its reviewed `--previous-sha256`. It verifies enrollment,
+carries the local public registry through a normal non-forced Git switch to the
+fixed checkpoint, and builds new artifacts with the fixed API (at least 62 API
+tests). It compares enrollment, peer definitions, original running image/container
+identities, mounts, ports, networks and aliases against the inspected baseline;
+only allocated IP addresses are ignored. A changed baseline stops before
+activation for review. The previous preparation and images are retained.
+
+After a matching refresh, the helper invokes coordinated activation using the
+new report's digest. Its private refresh journal reuses that exact preparation
+after an interruption, so it does not silently rebuild against a partially
+activated deployment. This is an operator-side refresh/activation path, not a
+claim that the user's network has already been upgraded.
 
 ### Activating an inspected PREPARED report
 

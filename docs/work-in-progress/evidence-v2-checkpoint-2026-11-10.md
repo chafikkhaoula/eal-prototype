@@ -1,6 +1,6 @@
 # EAL evidence v2 — implementation checkpoint (2026-11-10)
 
-**Status: work in progress. This remote checkpoint contains a design/status document only. The implementation described below was edited and tested in the local work environment but has NOT yet been copied into this GitHub branch. Do not deploy this branch as evidence v2.**
+**Historical checkpoint from the interrupted environment. The implementation has since been recovered and published in this branch.** See [current source overview](../../README.md), [validation](../experiments/evidence-v2-validation.md) and [activation](../security/evidence-v2-activation.md). The observations and recovery plan below describe the earlier interruption and are not the current check results.
 
 Base: `eal-atomic-consent-receipts`, commit `303e37aedd457233e7a0d66ea4c8bfd91940f881`. Existing publication evidence and deployed chaincode 1.10 / sequence 10 must remain version-labelled. No live Fabric transactions, API activation, merge or network upgrade were performed during this work.
 

@@ -14,7 +14,7 @@ from app.routers.verify import router as verify_router
 from app.routers.benchmark import router as benchmark_router
 from app.routers.auth import router as auth_router
 
-app = FastAPI(title="EAL Gateway", version="0.1.0")
+app = FastAPI(title="EAL Gateway", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,

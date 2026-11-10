@@ -1,5 +1,10 @@
 export type SessionUser = {
   username: string;
+  actorId: string;
+  organization: string;
+  patients: string[];
+  publicKeySPKI: string;
+  profileVersion: string;
   role: string;
   allowedPages: string[];
 };
@@ -72,10 +77,6 @@ export function normalizePathname(pathname: string): string {
 
   if (pathname.startsWith("/audit")) {
     return "/audit";
-  }
-
-  if (pathname.startsWith("/benchmark")) {
-    return "/benchmark";
   }
 
   return pathname;

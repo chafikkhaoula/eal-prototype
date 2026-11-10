@@ -172,3 +172,21 @@ class SignedEvidenceTests(unittest.TestCase):
                 r = self.client.post("/benchmark/run",headers=self.headers("operator"),json=value)
                 self.assertEqual(r.status_code,status)
             process.assert_not_awaited()
+
+    def test_webcrypto_utf8_signature_interoperates_with_python(self):
+        from datetime import datetime,timezone
+        vector = json.loads((Path(__file__).resolve().parents[2]/"fabric/chaincode/receipts-go/testdata/webcrypto_request.json").read_text())
+        request = json.loads(vector["body"])
+        actor = {"actorId":request["actorId"],"role":"Requester","enabled":True,"organization":"org-A","patients":[request["patientPseudoId"]],"publicKeySPKI":vector["publicKeySPKI"]}
+        class FrozenTime(datetime):
+            @classmethod
+            def now(cls,tz=None): return datetime(2026,11,10,12,1,tzinfo=timezone.utc)
+        with patch.object(signed,"datetime",FrozenTime),patch.object(signed,"load_registry",return_value=({actor["actorId"]:actor},"0"*64)):
+            decoded,_,_ = signed.verify_envelope(signed.SignedEnvelope(body=vector["body"],signature=vector["signature"]),{"actorId":actor["actorId"],"role":"Requester"},"ACCESS_EVALUATE")
+            self.assertEqual(decoded["patientPseudoId"],"p-interop-é")
+
+    def test_async_acknowledgement_is_pending_without_fabric_write(self):
+        payload = {"patientPseudoId":"p-1","organizationId":"org-A","purpose":"treatment","observationCode":"29463-7","observationSystem":"http://loinc.org","observationDisplay":"Body weight","effectiveDateTime":"2026-11-10T12:00:00Z","valueQuantity":{"value":70,"unit":"kg","code":"kg"},"submitToFhir":False}
+        with patch("app.routers.publish_async.validate_bundle",new_callable=AsyncMock,return_value={"issue":[]}),patch("app.routers.publish_async.add_json",new_callable=AsyncMock,return_value={"Hash":"cid"}),patch("app.routers.publish_async.enqueue_receipt",return_value={"status":"pending"}),patch("app.routers.publish_async.create_receipt") as writer:
+            response = self.client.post("/publish-event-async",json=payload,headers=self.headers("clinician"))
+            self.assertEqual(response.status_code,200);self.assertEqual(response.json()["status"],"pending");writer.assert_not_called()

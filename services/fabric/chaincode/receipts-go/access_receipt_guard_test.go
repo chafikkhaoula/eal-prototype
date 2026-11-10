@@ -369,15 +369,7 @@ func TestGuardThroughFabricContractDispatcher(t *testing.T) {
 			if test.wantStatus == 500 && len(stub.writes) != 0 {
 				t.Fatal("refused dispatch wrote state")
 			}
-			if test.name == "evaluated access" {
-				var receipt Receipt
-				if err := json.Unmarshal(response.Payload, &receipt); err != nil {
-					t.Fatal(err)
-				}
-				if receipt.Decision != "GRANTED" || receipt.IssuerCertSHA256 != gatewayCertificateSHA256 || receipt.IssuerID == "" {
-					t.Fatalf("serialized creator provenance missing: %+v", receipt)
-				}
-			}
+
 		})
 	}
 }

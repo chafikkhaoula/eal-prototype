@@ -1,0 +1,81 @@
+name: Evidence v2 checks
+on:
+  push:
+    branches: [eal-evidence-binding-v2]
+  pull_request:
+    branches: [eal-atomic-consent-receipts]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: evidence-v2-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r services/api/requirements.txt
+      - run: python -m unittest discover -s services/api/tests -v
+        env:
+          PYTHONPATH: services/api:.
+  contract-and-verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/fabric/chaincode/receipts-go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: services/fabric/chaincode/receipts-go/go.sum
+      - run: go test -race -mod=vendor ./...
+      - run: go vet -mod=vendor ./...
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/ui
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: services/ui/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:collector
+      - run: npx playwright install --with-deps chromium
+      - name: Rendered signed workflow regressions (stubbed API)
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/eal-ui.log 2>&1 &
+          EAL_UI_PID=$!
+          trap 'kill "$EAL_UI_PID" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import time, urllib.request
+          for _ in range(60):
+              try:
+                  urllib.request.urlopen('http://127.0.0.1:3100/login', timeout=1).close()
+                  break
+              except Exception:
+                  time.sleep(.5)
+          else:
+              raise SystemExit('UI readiness timeout')
+          PY
+          npm run test:ui:signed

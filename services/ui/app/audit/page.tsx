@@ -1,13 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiGet } from "../../lib/api";
+import { getStoredSession } from "../../lib/session";
 
 type LinksBlock = {
   correlationId: string;
   relatedEventIds: string[];
   samePolicyEventIds: string[];
   sameCidEventIds: string[];
+  publicationEventId?: string | null;
+  samePolicyHashEventIds?: string[];
 };
 
 type TraceabilityBlock = {
@@ -134,6 +137,7 @@ function escapeHtml(value: string) {
 
 export default function AuditPage() {
   const [patientPseudoId, setPatientPseudoId] = useState("bench-audit-001");
+  useEffect(() => setPatientPseudoId(getStoredSession()?.user.patients[0] ?? ""), []);
   const [kindFilter, setKindFilter] = useState("all");
   const [decisionFilter, setDecisionFilter] = useState("all");
 
@@ -141,6 +145,9 @@ export default function AuditPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selectedItem, setSelectedItem] = useState<TimelineItem | null>(null);
+  const [integrityResult, setIntegrityResult] = useState<unknown>(null);
+  const [integrityError, setIntegrityError] = useState("");
+  useEffect(() => { setIntegrityResult(null); setIntegrityError(""); }, [selectedItem?.id]);
   const [loadSequence, setLoadSequence] = useState(0);
 
   const filteredTimeline = useMemo(() => {
@@ -456,9 +463,12 @@ export default function AuditPage() {
                       <SummaryRow label="Receipt ID" value={selectedItem.traceability.receiptId} />
                       <SummaryRow label="Correlation ID" value={selectedItem.traceability.correlationId} />
                       <SummaryRow label="Evidence type" value={selectedItem.traceability.evidenceType} />
+                      <SummaryRow label="Enrolled actor" value={String(selectedItem.rawReceipt?.actorId ?? "Legacy evidence")} />
+                      <SummaryRow label="Bound content CID" value={String(selectedItem.rawReceipt?.targetCID ?? "")} />
+                      <SummaryRow label="Policy hash" value={String(selectedItem.rawReceipt?.policyHash ?? "")} />
                       <SummaryRow label="Ledger timestamp" value={selectedItem.traceability.txTimestamp} />
                       <SummaryRow label="CID present" value={String(selectedItem.traceability.cidPresent)} />
-                      <SummaryRow label="Gateway available" value={String(selectedItem.traceability.gatewayAvailable)} />
+                      <SummaryRow label="Gateway link present" value={String(selectedItem.traceability.gatewayAvailable)} />
                     </div>
                   </DetailCard>
                 ) : null}
@@ -466,7 +476,9 @@ export default function AuditPage() {
                 {selectedItem.links ? (
                   <DetailCard title="Related events">
                     <div className="summaryGrid">
-                      <SummaryRow label="Related events" value={selectedItem.links.relatedEventIds.join(", ")} />
+                      <SummaryRow label="Selected publication event" value={selectedItem.links.publicationEventId} />
+                      <SummaryRow label="Same policy hash" value={selectedItem.links.samePolicyHashEventIds?.join(", ")} />
+                      <SummaryRow label="Display grouping" value={selectedItem.links.relatedEventIds.join(", ")} />
                       <SummaryRow label="Same policy events" value={selectedItem.links.samePolicyEventIds.join(", ")} />
                       <SummaryRow label="Same CID events" value={selectedItem.links.sameCidEventIds.join(", ")} />
                     </div>
@@ -481,6 +493,16 @@ export default function AuditPage() {
                   </div>
                 ) : null}
 
+                {selectedItem.eventType === "PUBLISH" && <DetailCard title="Verify receipt-bound content">
+                  {(["bundle", "file"] as const).map(part => selectedItem.rawReceipt?.[part === "bundle" ? "bundleCID" : "fileCID"] ?
+                    <button type="button" key={part} onClick={async () => {
+                      setIntegrityResult(null); setIntegrityError("");
+                      try { setIntegrityResult(await apiGet("/verify-receipt/" + encodeURIComponent(selectedItem.id) + "?targetPart=" + part)); }
+                      catch { setIntegrityError("Unable to verify the selected receipt's content."); }
+                    }}>Verify {part}</button> : null)}
+                  {integrityError && <p role="alert">{integrityError}</p>}
+                  {integrityResult !== null && <pre>{JSON.stringify(integrityResult, null, 2)}</pre>}
+                </DetailCard>}
                 <DetailCard title="Raw receipt">
                   <pre>{JSON.stringify(selectedItem.rawReceipt, null, 2)}</pre>
                 </DetailCard>

@@ -10,6 +10,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
+	"github.com/hyperledger/fabric-protos-go-apiv2/msp"
+	"google.golang.org/protobuf/proto"
+	"os"
 	"testing"
 	"time"
 )
@@ -191,5 +194,58 @@ func TestPublicUnsignedMethodsRemainClosed(t *testing.T) {
 	}
 	if len(s.writes) != 0 {
 		t.Fatal("unsigned methods wrote state")
+	}
+}
+
+func TestSignedRequestThroughFabricContractDispatcher(t *testing.T) {
+	contract, _, stub, key := signedFixture(t)
+	body, signature := signCase(t, key, stub.now, "CONSENT_UPSERT", "dispatched", upsertParams())
+	creator, err := proto.Marshal(&msp.SerializedIdentity{Mspid: gatewayMSPID, IdBytes: []byte(gatewaySigningCertificatePEM)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub.creator = creator
+	stub.function = "SubmitSignedRequest"
+	stub.parameters = []string{body, signature}
+	cc, err := contractapi.NewChaincode(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := cc.Invoke(stub)
+	if response.Status != 200 {
+		t.Fatalf("signed dispatch: %s", response.Message)
+	}
+	var receipt Receipt
+	if err := json.Unmarshal(response.Payload, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Decision != "CREATED" || stub.writes["actor-request:"+receipt.ID] == nil {
+		t.Fatal("dispatched transaction lost signed/atomic evidence")
+	}
+}
+func TestWebCryptoUTF8SignatureInteroperatesWithGo(t *testing.T) {
+	data, err := os.ReadFile("testdata/webcrypto_request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		Origin    string `json:"origin"`
+		Public    string `json:"publicKeySPKI"`
+		Body      string `json:"body"`
+		Signature string `json:"signature"`
+	}
+	if err := json.Unmarshal(data, &vector); err != nil {
+		t.Fatal(err)
+	}
+	var request SignedRequest
+	if err := json.Unmarshal([]byte(vector.Body), &request); err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := json.Marshal(actorRegistry{"EAL_ACTOR_REGISTRY_V1", []ActorRecord{{request.ActorID, "Org1MSP", "Requester", vector.Public, []string{request.PatientPseudoID}, true}}})
+	ctx, stub := guardContext(t)
+	stub.now = time.Date(2026, 11, 10, 12, 1, 0, 0, time.UTC)
+	verified, _, _, err := (&SmartContract{registryJSON: string(registry)}).verifyActorRequest(ctx, vector.Body, vector.Signature)
+	if err != nil || verified.PatientPseudoID != "p-interop-é" {
+		t.Fatalf("WebCrypto interoperability: %v", err)
 	}
 }

@@ -28,10 +28,28 @@ def compare_baseline(previous, current):
         values = {}
         for row in report["containers"]:
             value = copy.deepcopy(row)
+            # Docker inspection can enumerate the same effective mounts in a
+            # different order after a daemon restart. Compare every field and
+            # preserve duplicates; only the enumeration order is immaterial.
+            value["mounts"] = sorted(value["mounts"],
+                key=lambda mount: json.dumps(mount, sort_keys=True, separators=(",", ":")))
             for endpoint in value["networks"].values(): endpoint.pop("ip", None)
             values[value["name"]] = value
         return values
     preparation.require(containers(previous) == containers(current), "REVIEWED_CONTAINERS_OR_VOLUMES_CHANGED")
+
+
+def read_reviewed_preparation(path, expected_sha256, previous, private):
+    raw = path.read_bytes()
+    preparation.require(preparation.digest(raw) == expected_sha256, "REVIEWED_FIXED_REPORT_DIGEST_MISMATCH")
+    current = json.loads(raw)
+    compare_baseline(previous, current)
+    preparation.require(Path(current["privateStateDirectory"]).resolve().parent == private.resolve(),
+                        "FIXED_PREPARATION_PRIVATE_DIRECTORY_CHANGED")
+    # Reusing a completed build does not waive frozen-source, package, compiled
+    # roster or enrollment checks. Activation rechecks these before maintenance.
+    activation.validate_prepared(current, expected_sha256)
+    return current
 
 
 def switch_reviewed_source(repo, calls):
@@ -55,7 +73,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous-report", type=Path, required=True)
     parser.add_argument("--previous-sha256", required=True)
+    parser.add_argument("--prepared-report", type=Path,
+                        help="Reuse a reviewed fixed PREPARED report without rebuilding")
+    parser.add_argument("--prepared-sha256", help="Reviewed SHA-256 of --prepared-report")
     args = parser.parse_args()
+    if (args.prepared_report is None) != (args.prepared_sha256 is None):
+        parser.error("--prepared-report and --prepared-sha256 must be provided together")
     preparation.require(preparation.digest(args.previous_report.read_bytes()) == args.previous_sha256, "REVIEWED_REPORT_DIGEST_MISMATCH")
     previous = json.loads(args.previous_report.read_text())
     preparation.require(previous["schema"] == "EAL_V2_ACTIVATION_PREPARATION_V1"
@@ -76,15 +99,23 @@ def main():
             state = json.loads(state_file.read_text())
             preparation.require(state["previousSHA256"] == args.previous_sha256, "REFRESH_JOURNAL_MISMATCH")
             report_path = Path(state["reportPath"])
-            preparation.require(preparation.digest(report_path.read_bytes()) == state["reportSHA256"], "REFRESHED_REPORT_CHANGED")
-            current = json.loads(report_path.read_text())
+            if args.prepared_report is not None:
+                preparation.require(args.prepared_report.resolve() == report_path.resolve()
+                    and args.prepared_sha256 == state["reportSHA256"], "REFRESH_JOURNAL_PREPARATION_CONFLICT")
+            current = read_reviewed_preparation(report_path, state["reportSHA256"], previous, private)
         else:
-            report_path = args.previous_report.parent / ("EAL_v2_preparation_fixed_" + stamp + ".json")
-            print("PHASE=REFRESH_FIXED_ARTIFACTS", flush=True)
-            current = preparation.prepare(repo, private, previous["enrollment"]["registrySHA256"], report_path)
+            if args.prepared_report is not None:
+                report_path = args.prepared_report.resolve()
+                print("PHASE=REUSE_REVIEWED_FIXED_ARTIFACTS", flush=True)
+                current = read_reviewed_preparation(report_path, args.prepared_sha256, previous, private)
+            else:
+                report_path = args.previous_report.parent / ("EAL_v2_preparation_fixed_" + stamp + ".json")
+                print("PHASE=REFRESH_FIXED_ARTIFACTS", flush=True)
+                current = preparation.prepare(repo, private, previous["enrollment"]["registrySHA256"], report_path)
             compare_baseline(previous, current)
             state = {"previousSHA256": args.previous_sha256, "reportPath": str(report_path),
-                     "reportSHA256": preparation.digest(report_path.read_bytes())}
+                     "reportSHA256": args.prepared_sha256 if args.prepared_report is not None
+                         else preparation.digest(report_path.read_bytes())}
             activation.atomic_json(state_file, state)
         compare_baseline(previous, current)
         print("REVIEWED_DEPLOYMENT_BASELINE=UNCHANGED", flush=True)

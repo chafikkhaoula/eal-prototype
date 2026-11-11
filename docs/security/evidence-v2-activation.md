@@ -80,7 +80,10 @@ carries the local public registry through a normal non-forced Git switch to the
 fixed checkpoint, and builds new artifacts with the fixed API (at least 62 API
 tests). It compares enrollment, peer definitions, original running image/container
 identities, mounts, ports, networks and aliases against the inspected baseline;
-only allocated IP addresses are ignored. A changed baseline stops before
+allocated IP addresses and the enumeration order of otherwise identical effective
+mounts are ignored. Every mount field and duplicate count remains significant;
+changing a volume name, source, destination or read-only flag still stops the
+refresh. The comparison does not modify either saved report. A changed baseline stops before
 activation for review. The previous preparation and images are retained.
 
 After a matching refresh, the helper invokes coordinated activation using the
@@ -88,6 +91,22 @@ new report's digest. Its private refresh journal reuses that exact preparation
 after an interruption, so it does not silently rebuild against a partially
 activated deployment. This is an operator-side refresh/activation path, not a
 claim that the user's network has already been upgraded.
+
+If preparation already produced a fixed `PREPARED` report but the older helper
+stopped because Docker enumerated identical mounts in a different order, reuse
+that exact report with the current helper's `--prepared-report` and
+`--prepared-sha256` options alongside the original `--previous-report` and its
+digest. These two reuse options must be supplied together. The helper verifies
+the reviewed bytes, the entire deployment comparison and protected preparation
+artifacts before recording the existing report in its refresh journal. It does
+not rebuild the images or package. A later resume reuses the same report and
+lifecycle journal; selecting a different report while a refresh journal exists
+is rejected. Do not edit old reports or delete a journal to bypass a mismatch.
+
+This recovery changes only the separately extracted operator helper. The
+application worktree remains at `d2bdbcc` with its enrolled public registry, and
+the already tested package/images retain their original digests. Reuse is an
+operator recovery path, not additional performance or scientific evidence.
 
 ### Activating an inspected PREPARED report
 

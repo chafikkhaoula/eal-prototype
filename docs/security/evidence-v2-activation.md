@@ -125,6 +125,20 @@ effective data/crypto/tool mounts through Docker `VolumesFrom`, including Docker
 Desktop's opaque WSL bind paths, and reads back mounts, ports, networks and DNS
 aliases before maintenance.
 
+Docker Desktop can report an inherited WSL bind under its internal daemon path
+instead of the original `/home/...` path. For `/fabric/config` and
+`/fabric/organizations` only, the activation helper handles that spelling change
+when the candidate inherits from the exact original container and both mounts
+remain read-only binds with unchanged metadata. Two isolated helpers inherit the
+old and candidate mounts read-only, without network access or published ports,
+and compare root device/inode identity plus bounded, deterministic tree digests
+including file content and permissions. Symlinks are recorded without following
+them; special files and changing trees are rejected. File bytes and private keys
+are never exported. Both helpers are stopped after checking, and the check is
+repeated on resume without starting either application. A path pattern alone,
+identical copied files on another inode, or a writable mount cannot pass this
+exception. Other source or named-volume changes still stop activation.
+
 It installs the exact package on seven peers, obtains and checks all four
 organizations' approvals, quiesces only the two application containers, saves a
 private API-data backup and commits the preserved application endorsement policy

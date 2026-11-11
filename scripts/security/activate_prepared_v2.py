@@ -35,6 +35,65 @@ CONFIG_KEYS = {"Hostname", "Domainname", "User", "ExposedPorts", "Env", "Cmd", "
     "Image", "Volumes", "WorkingDir", "Entrypoint", "NetworkDisabled", "OnBuild", "Labels", "StopSignal", "StopTimeout", "Shell"}
 SLEEP = ["python", "-u", "-c", "import time; time.sleep(2147483647)"]
 POLICY = "EiAvQ2hhbm5lbC9BcHBsaWNhdGlvbi9FbmRvcnNlbWVudA=="
+DESKTOP_BIND_SOURCE = re.compile(r"/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/[^/]+/[0-9a-f]{64}")
+DESKTOP_BIND_DESTINATIONS = {"/fabric/config", "/fabric/organizations"}
+
+# Run inside isolated, read-only mount donors. File bytes (including gateway
+# crypto) never leave a container; only aggregate digests/metadata are returned.
+# Descriptor-relative traversal never follows symlinks or opens special files.
+BIND_FINGERPRINT_CODE = r'''
+import hashlib,json,os,stat,sys
+MAX_ENTRIES=20000
+MAX_BYTES=128*1024*1024
+def signature(s):
+    return (s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+def fingerprint(root):
+    rows=[]; total=0
+    def visit(fd,relative):
+        nonlocal total
+        before=os.fstat(fd)
+        if not stat.S_ISDIR(before.st_mode): raise RuntimeError("EXPECTED_DIRECTORY")
+        rows.append([relative,"directory",before.st_mode,before.st_uid,before.st_gid])
+        for name in sorted(os.listdir(fd)):
+            if len(rows)>=MAX_ENTRIES: raise RuntimeError("TREE_ENTRY_LIMIT")
+            path=relative+"/"+name
+            info=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            common=[path,info.st_mode,info.st_uid,info.st_gid]
+            if stat.S_ISDIR(info.st_mode):
+                child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+                try:
+                    if signature(os.fstat(child))!=signature(info): raise RuntimeError("TREE_CHANGED")
+                    visit(child,path)
+                finally: os.close(child)
+            elif stat.S_ISREG(info.st_mode):
+                child=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+                try:
+                    if signature(os.fstat(child))!=signature(info): raise RuntimeError("TREE_CHANGED")
+                    h=hashlib.sha256(); size=0
+                    while True:
+                        block=os.read(child,1024*1024)
+                        if not block: break
+                        total+=len(block); size+=len(block)
+                        if total>MAX_BYTES: raise RuntimeError("TREE_BYTE_LIMIT")
+                        h.update(block)
+                    if signature(os.fstat(child))!=signature(info) or size!=info.st_size: raise RuntimeError("TREE_CHANGED")
+                    rows.append(common+["file",size,h.hexdigest()])
+                finally: os.close(child)
+            elif stat.S_ISLNK(info.st_mode):
+                rows.append(common+["symlink",os.readlink(name,dir_fd=fd)])
+            else: raise RuntimeError("SPECIAL_FILE_REJECTED")
+        if signature(os.fstat(fd))!=signature(before): raise RuntimeError("TREE_CHANGED")
+    rootfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        info=os.fstat(rootfd); visit(rootfd,"")
+        raw=json.dumps(rows,sort_keys=True,separators=(",",":"),ensure_ascii=True).encode()
+        return {"device":info.st_dev,"inode":info.st_ino,"entries":len(rows),"bytes":total,
+                "sha256":hashlib.sha256(raw).hexdigest()}
+    finally: os.close(rootfd)
+roots=json.load(sys.stdin)["paths"]
+if not isinstance(roots,list) or not roots or len(set(roots))!=len(roots): raise RuntimeError("INVALID_ROOTS")
+print(json.dumps({root:fingerprint(root) for root in roots},sort_keys=True))
+'''
 
 
 class Calls:
@@ -173,17 +232,26 @@ def clone_body(old, old_image, new_image, overrides, mounts, owner):
     return {**config, "HostConfig": host, "NetworkingConfig": {"EndpointsConfig": endpoints}}
 
 
-def inherited_mounts_match(old, candidate, replacements):
+def inherited_mounts_match(old, candidate, replacements, bind_alias_verifier=None):
     before = {m["Destination"]: m for m in old.get("Mounts", [])}
     after = {m["Destination"]: m for m in candidate.get("Mounts", [])}
     require(set(after) == set(before) | set(replacements), "APPLICATION_MOUNT_SET_CHANGED")
+    aliases = []
     for destination, mount in before.items():
         if destination in replacements: continue
         actual = after[destination]
-        require(all(actual.get(key) == mount.get(key) for key in ("Type", "Name", "Source", "RW")), "PRESERVED_MOUNT_MISMATCH")
+        require(all(actual.get(key) == mount.get(key) for key in ("Type", "Name", "RW", "Propagation")), "PRESERVED_MOUNT_MISMATCH")
+        if actual.get("Source") != mount.get("Source"):
+            require(bind_alias_verifier is not None and destination in DESKTOP_BIND_DESTINATIONS
+                and mount.get("Type") == "bind" and mount.get("RW") is False
+                and DESKTOP_BIND_SOURCE.fullmatch(actual.get("Source") or "") is not None
+                and candidate.get("HostConfig", {}).get("VolumesFrom") == [old["Id"]], "PRESERVED_MOUNT_MISMATCH")
+            aliases.append(destination)
     for destination, volume in replacements.items():
         actual = after[destination]
         require(actual["Type"] == "volume" and actual["Name"] == volume and actual["RW"] is False, "ASSET_MOUNT_MISMATCH")
+    if aliases:
+        require(bind_alias_verifier(old, candidate, sorted(aliases)) is True, "BIND_ALIAS_PROOF_FAILED")
 
 
 def verify_original_container(old, actual, maintenance):
@@ -397,6 +465,45 @@ class Activation:
                      "EAL_ACTOR_REGISTRY_PATH": "/app/data/identity/actors.json"}
         return dict(item.split("=", 1) for item in merged_config(old, previous, image, overrides)["Env"])
 
+    def mount_fingerprint(self, donor, paths, slot):
+        name = "eal-v2-" + slot + "-" + self.owner[:16]
+        body = {"Image": self.report["images"]["api"]["id"], "Entrypoint": None, "Cmd": SLEEP,
+            "User": "0", "Labels": {OWNER: self.owner}, "HostConfig": {"NetworkMode": "none",
+                "VolumesFrom": [donor + ":ro"], "ReadonlyRootfs": True, "RestartPolicy": {"Name": "no"}}}
+        container = self.checked_object(name, body, slot)
+        actual = self.engine.inspect(container)
+        host = actual["HostConfig"]
+        require(host.get("NetworkMode") == "none" and host.get("ReadonlyRootfs") is True
+            and host.get("VolumesFrom") == [donor + ":ro"] and not host.get("PortBindings")
+            and not host.get("Privileged") and actual["Config"].get("Cmd") == SLEEP
+            and not actual["Config"].get("Entrypoint"), "MOUNT_PROBE_CONFIGURATION_CHANGED")
+        mounts = {m["Destination"]: m for m in actual.get("Mounts", [])}
+        require(all(m.get("RW") is False for m in mounts.values())
+            and all(mounts.get(path, {}).get("Type") == "bind" for path in paths), "MOUNT_PROBE_NOT_READ_ONLY")
+        self.start(container)
+        try:
+            value = json.loads(self.exec("fingerprint-" + slot, container, BIND_FINGERPRINT_CODE,
+                                         {"paths": paths}, timeout=120))
+            require(set(value) == set(paths), "MOUNT_FINGERPRINT_ROOTS_CHANGED")
+            for item in value.values():
+                require(set(item) == {"device", "inode", "entries", "bytes", "sha256"}
+                    and all(type(item[key]) is int and item[key] >= 0 for key in ("device", "inode", "entries", "bytes"))
+                    and item["inode"] > 0 and item["entries"] > 0
+                    and re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is not None, "INVALID_MOUNT_FINGERPRINT")
+            return value
+        finally:
+            self.stop(container)
+
+    def verify_desktop_bind_aliases(self, old, candidate, paths):
+        # Both helpers inherit existing mounts through the daemon. No host bind
+        # is reconstructed, and neither the old nor candidate API is started.
+        before = self.mount_fingerprint(old["Id"], paths, "mount-probe-old")
+        after = self.mount_fingerprint(candidate["Id"], paths, "mount-probe-api")
+        require(before == after, "BIND_ALIAS_FILESYSTEM_OR_CONTENT_CHANGED")
+        self.state["verifiedBindAliases"] = after; self.save()
+        print("MOUNT_ALIAS_CHECK=PASS|COUNT=" + str(len(paths)), flush=True)
+        return True
+
     def prepare_containers(self):
         require(not any(value.split(":", 1)[0] in {"api", "eal-api"} for value in self.old["ui"]["HostConfig"].get("ExtraHosts") or []), "PINNED_API_HOST_ENTRY_REQUIRES_REVIEW")
         images = {role: self.engine.image(data["id"]) for role, data in self.report["images"].items()}
@@ -413,7 +520,8 @@ class Activation:
             name = "eal-v2-" + role + "-candidate-" + self.owner[:16]
             container = self.checked_object(name, body, role)
             actual = self.engine.inspect(container)
-            inherited_mounts_match(old, actual, replacements if role == "api" else {})
+            inherited_mounts_match(old, actual, replacements if role == "api" else {},
+                                   bind_alias_verifier=self.verify_desktop_bind_aliases)
             require(actual["HostConfig"]["PortBindings"] == old["HostConfig"]["PortBindings"], "PORT_BINDINGS_CHANGED")
             require(set(actual["NetworkSettings"]["Networks"]) == set(old["NetworkSettings"]["Networks"]), "APPLICATION_NETWORKS_CHANGED")
             for network, endpoint in old["NetworkSettings"]["Networks"].items():

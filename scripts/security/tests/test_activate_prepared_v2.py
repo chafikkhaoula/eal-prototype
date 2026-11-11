@@ -1,8 +1,13 @@
 """Operator correctness boundaries. Docker/Fabric calls here are simulated."""
 import copy
+from contextlib import redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -76,6 +81,179 @@ class CloneBoundaries(unittest.TestCase):
         with self.assertRaises(module.PreparationError): module.clone_body(old, {"Config": {}}, {"Id": "new", "Config": {}}, {}, [], "owner")
         old = old_container(); old["HostConfig"]["NetworkMode"] = "container:unrelated"
         with self.assertRaises(module.PreparationError): module.clone_body(old, {"Config": {}}, {"Id": "new", "Config": {}}, {}, [], "owner")
+
+
+def desktop_alias_containers():
+    old = old_container()
+    old["Mounts"] += [{"Destination": destination, "Type": "bind", "Name": None,
+        "Source": "/home/khcha/fabric-samples/" + suffix, "RW": False, "Propagation": "rprivate"}
+        for destination, suffix in (("/fabric/config", "config"), ("/fabric/organizations", "test-network/organizations"))]
+    candidate = copy.deepcopy(old)
+    candidate["Id"] = "candidate-id"
+    candidate["HostConfig"]["VolumesFrom"] = [old["Id"]]
+    for mount in candidate["Mounts"]:
+        if mount["Destination"] in module.DESKTOP_BIND_DESTINATIONS:
+            mount["Source"] = "/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/Ubuntu/" + "a" * 64
+    return old, candidate
+
+
+class DesktopBindProofBoundaries(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.activation = module.Activation.__new__(module.Activation)
+        self.activation.owner = "a" * 64
+        self.activation.path = Path(self.temp.name) / "journal.json"
+        self.activation.state = {"objects": {}, "approvals": {}}
+        self.activation.report = {"images": {"api": {"id": "sha256:prepared"}}}
+        self.paths = sorted(module.DESKTOP_BIND_DESTINATIONS)
+        self.fingerprints = {path: {"device": 2049, "inode": 123 + i, "entries": 2,
+            "bytes": 300, "sha256": "b" * 64} for i, path in enumerate(self.paths)}
+        self.probe = {"Id": "probe-id", "Config": {"Cmd": module.SLEEP, "Entrypoint": None},
+            "HostConfig": {"NetworkMode": "none", "ReadonlyRootfs": True,
+                "VolumesFrom": ["donor-id:ro"], "PortBindings": {}, "Privileged": False},
+            "Mounts": [{"Destination": path, "Type": "bind", "RW": False} for path in self.paths]}
+        self.activation.checked_object = Mock(return_value="probe-id")
+        self.activation.engine = Mock()
+        self.activation.engine.inspect.return_value = self.probe
+        self.activation.start, self.activation.stop = Mock(), Mock()
+        self.activation.exec = Mock(return_value=json.dumps(self.fingerprints))
+
+    def tearDown(self): self.temp.cleanup()
+
+    def test_observed_desktop_aliases_require_the_exact_donor_and_a_successful_proof(self):
+        old, candidate = desktop_alias_containers()
+        with self.assertRaisesRegex(module.PreparationError, "PRESERVED_MOUNT_MISMATCH"):
+            module.inherited_mounts_match(old, candidate, {})
+        verify = Mock(return_value=True)
+        module.inherited_mounts_match(old, candidate, {}, bind_alias_verifier=verify)
+        verify.assert_called_once_with(old, candidate, self.paths)
+        verify.return_value = False
+        with self.assertRaisesRegex(module.PreparationError, "BIND_ALIAS_PROOF_FAILED"):
+            module.inherited_mounts_match(old, candidate, {}, bind_alias_verifier=verify)
+
+    def test_source_exception_never_accepts_other_paths_writable_mounts_or_wrong_donors(self):
+        for change in ("path", "writable", "donor", "propagation", "type", "volume", "destination"):
+            with self.subTest(change=change):
+                old, candidate = desktop_alias_containers()
+                actual = candidate["Mounts"][-1]
+                if change == "path": actual["Source"] = "/unrelated/crypto"
+                elif change == "writable": actual["RW"] = True
+                elif change == "donor": candidate["HostConfig"]["VolumesFrom"] = ["other-id"]
+                elif change == "propagation": actual["Propagation"] = "rshared"
+                elif change == "type": actual["Type"] = "volume"
+                elif change == "volume": candidate["Mounts"][1]["Source"] = "/var/lib/docker/volumes/other/_data"
+                else: old["Mounts"][-1]["Destination"] = actual["Destination"] = "/unreviewed/crypto"
+                verify = Mock(return_value=True)
+                with self.assertRaisesRegex(module.PreparationError, "PRESERVED_MOUNT_MISMATCH"):
+                    module.inherited_mounts_match(old, candidate, {}, bind_alias_verifier=verify)
+                verify.assert_not_called()
+
+    def test_probe_inherits_readonly_from_the_existing_container_without_network_or_ports(self):
+        result = self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-old")
+        self.assertEqual(result, self.fingerprints)
+        body = self.activation.checked_object.call_args.args[1]
+        self.assertEqual(body["Image"], "sha256:prepared")
+        self.assertEqual(body["HostConfig"]["VolumesFrom"], ["donor-id:ro"])
+        self.assertEqual(body["HostConfig"]["NetworkMode"], "none")
+        self.assertIs(body["HostConfig"]["ReadonlyRootfs"], True)
+        self.assertNotIn("Env", body)
+        self.assertNotIn("PortBindings", body["HostConfig"])
+        self.activation.start.assert_called_once_with("probe-id")
+        self.activation.stop.assert_called_once_with("probe-id")
+        self.assertEqual(self.activation.exec.call_args.args[3], {"paths": self.paths})
+
+    def test_modified_or_writable_probe_is_rejected_before_starting(self):
+        original = copy.deepcopy(self.probe)
+        for field in ("network", "root", "donor", "ports", "mount"):
+            with self.subTest(field=field):
+                probe = copy.deepcopy(original)
+                if field == "network": probe["HostConfig"]["NetworkMode"] = "fabric_test"
+                elif field == "root": probe["HostConfig"]["ReadonlyRootfs"] = False
+                elif field == "donor": probe["HostConfig"]["VolumesFrom"] = ["other-id:ro"]
+                elif field == "ports": probe["HostConfig"]["PortBindings"] = {"8000/tcp": [{"HostPort": "8000"}]}
+                else: probe["Mounts"][0]["RW"] = True
+                self.activation.engine.inspect.return_value = probe
+                with self.assertRaises(module.PreparationError):
+                    self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-old")
+                self.activation.start.assert_not_called()
+
+    def test_read_failure_stops_the_probe_and_does_not_record_alias_approval(self):
+        self.activation.exec.side_effect = module.PreparationError("FINGERPRINT_READ_FAILED")
+        with self.assertRaisesRegex(module.PreparationError, "FINGERPRINT_READ_FAILED"):
+            self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-old")
+        self.activation.stop.assert_called_once_with("probe-id")
+        self.assertNotIn("verifiedBindAliases", self.activation.state)
+
+    def test_alias_proof_requires_both_filesystem_identity_and_content(self):
+        old, candidate = desktop_alias_containers()
+        for field in ("device", "inode", "sha256"):
+            with self.subTest(field=field):
+                other = copy.deepcopy(self.fingerprints)
+                value = other[self.paths[0]][field]
+                other[self.paths[0]][field] = "c" * 64 if field == "sha256" else value + 1
+                self.activation.mount_fingerprint = Mock(side_effect=[self.fingerprints, other])
+                with self.assertRaisesRegex(module.PreparationError, "FILESYSTEM_OR_CONTENT_CHANGED"):
+                    self.activation.verify_desktop_bind_aliases(old, candidate, self.paths)
+                self.assertNotIn("verifiedBindAliases", self.activation.state)
+
+    def test_verified_aliases_are_journaled_and_rechecked_on_resume_even_if_old_api_is_stopped(self):
+        old, candidate = desktop_alias_containers()
+        old["State"] = {"Running": False}
+        self.activation.mount_fingerprint = Mock(return_value=self.fingerprints)
+        with redirect_stdout(io.StringIO()):
+            self.assertTrue(self.activation.verify_desktop_bind_aliases(old, candidate, self.paths))
+            self.assertTrue(self.activation.verify_desktop_bind_aliases(old, candidate, self.paths))
+        self.assertEqual(self.activation.mount_fingerprint.call_count, 4)
+        self.assertEqual(self.activation.mount_fingerprint.call_args_list[0].args,
+                         ("old-id", self.paths, "mount-probe-old"))
+        self.assertEqual(self.activation.mount_fingerprint.call_args_list[1].args,
+                         ("candidate-id", self.paths, "mount-probe-api"))
+        self.assertEqual(json.loads(self.activation.path.read_text())["verifiedBindAliases"], self.fingerprints)
+
+
+class RealMountFingerprintTests(unittest.TestCase):
+    def scan(self, root, check=True):
+        result = subprocess.run([sys.executable, "-c", module.BIND_FINGERPRINT_CODE],
+            input=json.dumps({"paths": [str(root)]}), text=True, capture_output=True, check=check)
+        return result if not check else json.loads(result.stdout)[str(root)]
+
+    def test_real_tree_scan_is_deterministic_and_never_returns_file_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); (root / "keys").mkdir()
+            (root / "keys/private-key.pem").write_text("PRIVATE-KEY-CONTENT-DO-NOT-EXPORT")
+            first = self.scan(root); second = self.scan(root)
+            self.assertEqual(first, second)
+            self.assertEqual(first["inode"], root.stat().st_ino)
+            self.assertNotIn("PRIVATE-KEY-CONTENT-DO-NOT-EXPORT", json.dumps(first))
+            (root / "keys/private-key.pem").write_text("DIFFERENT-PRIVATE-KEY")
+            self.assertNotEqual(first["sha256"], self.scan(root)["sha256"])
+
+    def test_identical_copied_content_does_not_prove_the_same_mount(self):
+        with tempfile.TemporaryDirectory() as directory:
+            a, b = Path(directory) / "a", Path(directory) / "b"
+            a.mkdir(); (a / "certificate.pem").write_text("certificate")
+            shutil.copytree(a, b, copy_function=shutil.copy2)
+            first, copied = self.scan(a), self.scan(b)
+            self.assertEqual(first["sha256"], copied["sha256"])
+            self.assertNotEqual((first["device"], first["inode"]), (copied["device"], copied["inode"]))
+
+    def test_symlink_targets_are_recorded_without_reading_outside_the_mount(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "root"; root.mkdir()
+            outside = Path(directory) / "outside"; outside.write_text("outside secret")
+            (root / "link").symlink_to(outside)
+            first = self.scan(root)
+            outside.write_text("changed outside secret")
+            self.assertEqual(first, self.scan(root))
+            alias = Path(directory) / "alias"; alias.symlink_to(root)
+            self.assertNotEqual(self.scan(alias, check=False).returncode, 0)
+
+    def test_special_files_are_rejected_without_blocking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory); os.mkfifo(root / "fifo")
+            result = self.scan(root, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("SPECIAL_FILE_REJECTED", result.stderr)
 
 
 class LifecycleJournalBoundaries(unittest.TestCase):

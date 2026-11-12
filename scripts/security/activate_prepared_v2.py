@@ -34,6 +34,9 @@ OWNER = "eal.activation.preparation-sha256"
 CONFIG_KEYS = {"Hostname", "Domainname", "User", "ExposedPorts", "Env", "Cmd", "Healthcheck", "ArgsEscaped",
     "Image", "Volumes", "WorkingDir", "Entrypoint", "NetworkDisabled", "OnBuild", "Labels", "StopSignal", "StopTimeout", "Shell"}
 SLEEP = ["python", "-u", "-c", "import time; time.sleep(2147483647)"]
+PROBE_SLEEP = ["python", "-u", "-c", "import signal,sys,time; signal.signal(signal.SIGTERM,lambda *_:sys.exit(0)); time.sleep(2147483647)"]
+PROBE_DATA_TMPFS = {"Type": "tmpfs", "Target": "/app/data", "ReadOnly": False,
+                    "TmpfsOptions": {"SizeBytes": 1024 * 1024, "Mode": 0o700}}
 POLICY = "EiAvQ2hhbm5lbC9BcHBsaWNhdGlvbi9FbmRvcnNlbWVudA=="
 DESKTOP_BIND_SOURCE = re.compile(r"/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/[^/]+/[0-9a-f]{64}")
 DESKTOP_BIND_DESTINATIONS = {"/fabric/config", "/fabric/organizations"}
@@ -466,19 +469,31 @@ class Activation:
         return dict(item.split("=", 1) for item in merged_config(old, previous, image, overrides)["Env"])
 
     def mount_fingerprint(self, donor, paths, slot):
+        # v1 probes inherited a read-only /app/data parent. An unstarted API
+        # candidate also has /app/data/identity, whose mountpoint does not yet
+        # exist in that parent. A private tmpfs supplies only the mountpoint;
+        # the original data volume is not mounted or written by these probes.
+        # Version the journal slot: old probes stay intact and are not adopted.
+        slot += "-v2"
         name = "eal-v2-" + slot + "-" + self.owner[:16]
-        body = {"Image": self.report["images"]["api"]["id"], "Entrypoint": None, "Cmd": SLEEP,
+        body = {"Image": self.report["images"]["api"]["id"], "Entrypoint": None, "Cmd": PROBE_SLEEP,
             "User": "0", "Labels": {OWNER: self.owner}, "HostConfig": {"NetworkMode": "none",
-                "VolumesFrom": [donor + ":ro"], "ReadonlyRootfs": True, "RestartPolicy": {"Name": "no"}}}
+                "VolumesFrom": [donor + ":ro"], "Mounts": [copy.deepcopy(PROBE_DATA_TMPFS)],
+                "ReadonlyRootfs": True, "RestartPolicy": {"Name": "no"}}}
         container = self.checked_object(name, body, slot)
         actual = self.engine.inspect(container)
         host = actual["HostConfig"]
         require(host.get("NetworkMode") == "none" and host.get("ReadonlyRootfs") is True
             and host.get("VolumesFrom") == [donor + ":ro"] and not host.get("PortBindings")
-            and not host.get("Privileged") and actual["Config"].get("Cmd") == SLEEP
+            and not host.get("Privileged") and actual["Config"].get("Cmd") == PROBE_SLEEP
             and not actual["Config"].get("Entrypoint"), "MOUNT_PROBE_CONFIGURATION_CHANGED")
+        overrides = host.get("Mounts") or []
+        require(len(overrides) == 1 and all(overrides[0].get(key) == value
+            for key, value in PROBE_DATA_TMPFS.items()), "MOUNT_PROBE_TMPFS_CHANGED")
         mounts = {m["Destination"]: m for m in actual.get("Mounts", [])}
-        require(all(m.get("RW") is False for m in mounts.values())
+        parent = mounts.get("/app/data", {})
+        require(parent.get("Type") == "tmpfs" and parent.get("RW") is True and not parent.get("Source")
+            and all(m.get("RW") is False for path, m in mounts.items() if path != "/app/data")
             and all(mounts.get(path, {}).get("Type") == "bind" for path in paths), "MOUNT_PROBE_NOT_READ_ONLY")
         self.start(container)
         try:

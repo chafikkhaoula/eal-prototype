@@ -108,10 +108,12 @@ class DesktopBindProofBoundaries(unittest.TestCase):
         self.paths = sorted(module.DESKTOP_BIND_DESTINATIONS)
         self.fingerprints = {path: {"device": 2049, "inode": 123 + i, "entries": 2,
             "bytes": 300, "sha256": "b" * 64} for i, path in enumerate(self.paths)}
-        self.probe = {"Id": "probe-id", "Config": {"Cmd": module.SLEEP, "Entrypoint": None},
+        self.probe = {"Id": "probe-id", "Config": {"Cmd": module.PROBE_SLEEP, "Entrypoint": None},
             "HostConfig": {"NetworkMode": "none", "ReadonlyRootfs": True,
-                "VolumesFrom": ["donor-id:ro"], "PortBindings": {}, "Privileged": False},
-            "Mounts": [{"Destination": path, "Type": "bind", "RW": False} for path in self.paths]}
+                "VolumesFrom": ["donor-id:ro"], "Mounts": [copy.deepcopy(module.PROBE_DATA_TMPFS)],
+                "PortBindings": {}, "Privileged": False},
+            "Mounts": [{"Destination": path, "Type": "bind", "RW": False} for path in self.paths] +
+                [{"Destination": "/app/data", "Type": "tmpfs", "Source": "", "RW": True}]}
         self.activation.checked_object = Mock(return_value="probe-id")
         self.activation.engine = Mock()
         self.activation.engine.inspect.return_value = self.probe
@@ -156,11 +158,35 @@ class DesktopBindProofBoundaries(unittest.TestCase):
         self.assertEqual(body["HostConfig"]["VolumesFrom"], ["donor-id:ro"])
         self.assertEqual(body["HostConfig"]["NetworkMode"], "none")
         self.assertIs(body["HostConfig"]["ReadonlyRootfs"], True)
+        self.assertEqual(body["HostConfig"]["Mounts"], [module.PROBE_DATA_TMPFS])
+        self.assertEqual(self.activation.checked_object.call_args.args[2], "mount-probe-old-v2")
         self.assertNotIn("Env", body)
         self.assertNotIn("PortBindings", body["HostConfig"])
         self.activation.start.assert_called_once_with("probe-id")
         self.activation.stop.assert_called_once_with("probe-id")
         self.assertEqual(self.activation.exec.call_args.args[3], {"paths": self.paths})
+
+    def test_writable_persistent_parent_or_identity_mount_is_never_accepted_as_tmpfs(self):
+        original = copy.deepcopy(self.probe)
+        for field in ("persistent", "override", "identity"):
+            with self.subTest(field=field):
+                probe = copy.deepcopy(original)
+                if field == "persistent":
+                    probe["Mounts"][-1].update({"Type": "volume", "Source": "/volumes/data"})
+                elif field == "override":
+                    probe["HostConfig"]["Mounts"][0]["TmpfsOptions"]["SizeBytes"] *= 2
+                else:
+                    probe["Mounts"].append({"Destination": "/app/data/identity", "Type": "volume", "RW": True})
+                self.activation.engine.inspect.return_value = probe
+                with self.assertRaises(module.PreparationError):
+                    self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-old")
+                self.activation.start.assert_not_called()
+
+    def test_failed_old_probe_journal_slot_is_retained_and_not_reused(self):
+        self.activation.state["objects"]["mount-probe-api"] = "failed-v1-probe"
+        self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-api")
+        self.assertEqual(self.activation.state["objects"]["mount-probe-api"], "failed-v1-probe")
+        self.assertEqual(self.activation.checked_object.call_args.args[2], "mount-probe-api-v2")
 
     def test_modified_or_writable_probe_is_rejected_before_starting(self):
         original = copy.deepcopy(self.probe)

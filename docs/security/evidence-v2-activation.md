@@ -139,6 +139,17 @@ repeated on resume without starting either application. A path pattern alone,
 identical copied files on another inode, or a writable mount cannot pass this
 exception. Other source or named-volume changes still stop activation.
 
+The version-2 fingerprint helpers replace only their inherited `/app/data`
+parent with a private 1 MiB tmpfs. This lets the runtime create the nested
+`/app/data/identity` mountpoint without writing to the original data volume or
+making inherited persistent mounts writable. The root filesystem and inherited
+bind/identity mounts stay read-only. Versioned helper names/journal slots retain
+the earlier stopped or failed helpers and preserve resume state. Their signal
+handler exits cleanly on stop. CI exercises the actual helper against a real
+Docker daemon with an unstarted candidate, read-only nested identity volume,
+unchanged original data volume and repeated journal resume. These synthetic
+Docker regressions are separate from live EAL activation evidence.
+
 It installs the exact package on seven peers, obtains and checks all four
 organizations' approvals, quiesces only the two application containers, saves a
 private API-data backup and commits the preserved application endorsement policy

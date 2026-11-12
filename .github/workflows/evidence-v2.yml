@@ -27,6 +27,11 @@ jobs:
           PYTHONPATH: services/api:.
       - name: Operator preparation and activation boundaries (simulated)
         run: python -m unittest discover -s scripts/security/tests -v
+      - name: Read-only nested mount probes (real Docker daemon)
+        timeout-minutes: 6
+        run: python -m unittest scripts.security.tests.test_mount_probe_docker -v
+        env:
+          EAL_DOCKER_INTEGRATION: '1'
   contract-and-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

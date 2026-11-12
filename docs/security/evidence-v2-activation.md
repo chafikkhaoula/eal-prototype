@@ -197,6 +197,14 @@ The exact lifecycle commit command depends on the recorded current definition, a
 
 ## 4. Bounded acceptance before measurement
 
+After a reviewed `ACTIVATED` report, use the separately delivered
+[`accept_signed_workflows_v2.py`](../../scripts/security/accept_signed_workflows_v2.py)
+with that report's SHA-256. The [signed API acceptance protocol](../experiments/signed-api-acceptance-v2.md)
+declares 20 business POST attempts, ten distinct receipts, nine rejection controls
+and one duplicate control. It journals outcomes before advancing and never
+rebroadcasts an unresolved write. This helper runs against the activated
+containers and does not repeat activation or a historic benchmark.
+
 Use the fresh synthetic patient: publish once, create a signed policy, evaluate an org-A request, evaluate org-B and wrong-purpose denials, update/revoke the policy, and evaluate a fresh post-revocation denial. Check actor, publication ID, target CID, exact policy hash/version and committed transaction status in every positive receipt. An expected DENIED policy result is successful execution; an actor-proof rejection is an API/proposal error with no committed receipt.
 
 Check old records remain readable and old unsigned write endpoints reject. Run the rendered smoke controls, then the bounded evaluation protocol. Preserve unexpected outcomes as evidence. A failure is not grounds for silently replacing the original run with a passing retry.

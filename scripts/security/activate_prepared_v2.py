@@ -488,8 +488,11 @@ class Activation:
             and not host.get("Privileged") and actual["Config"].get("Cmd") == PROBE_SLEEP
             and not actual["Config"].get("Entrypoint"), "MOUNT_PROBE_CONFIGURATION_CHANGED")
         overrides = host.get("Mounts") or []
-        require(len(overrides) == 1 and all(overrides[0].get(key) == value
-            for key, value in PROBE_DATA_TMPFS.items()), "MOUNT_PROBE_TMPFS_CHANGED")
+        # Docker's Mount.ReadOnly is omitempty: an inspected writable tmpfs
+        # omits the false field. An explicit true value must still fail.
+        require(len(overrides) == 1 and overrides[0].get("ReadOnly", False) is False
+            and all(overrides[0].get(key) == value
+                for key, value in PROBE_DATA_TMPFS.items() if key != "ReadOnly"), "MOUNT_PROBE_TMPFS_CHANGED")
         mounts = {m["Destination"]: m for m in actual.get("Mounts", [])}
         parent = mounts.get("/app/data", {})
         require(parent.get("Type") == "tmpfs" and parent.get("RW") is True and not parent.get("Source")

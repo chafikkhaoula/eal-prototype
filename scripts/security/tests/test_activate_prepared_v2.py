@@ -110,7 +110,8 @@ class DesktopBindProofBoundaries(unittest.TestCase):
             "bytes": 300, "sha256": "b" * 64} for i, path in enumerate(self.paths)}
         self.probe = {"Id": "probe-id", "Config": {"Cmd": module.PROBE_SLEEP, "Entrypoint": None},
             "HostConfig": {"NetworkMode": "none", "ReadonlyRootfs": True,
-                "VolumesFrom": ["donor-id:ro"], "Mounts": [copy.deepcopy(module.PROBE_DATA_TMPFS)],
+                "VolumesFrom": ["donor-id:ro"], "Mounts": [{key: copy.deepcopy(value)
+                    for key, value in module.PROBE_DATA_TMPFS.items() if key != "ReadOnly"}],
                 "PortBindings": {}, "Privileged": False},
             "Mounts": [{"Destination": path, "Type": "bind", "RW": False} for path in self.paths] +
                 [{"Destination": "/app/data", "Type": "tmpfs", "Source": "", "RW": True}]}
@@ -187,6 +188,12 @@ class DesktopBindProofBoundaries(unittest.TestCase):
         self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-api")
         self.assertEqual(self.activation.state["objects"]["mount-probe-api"], "failed-v1-probe")
         self.assertEqual(self.activation.checked_object.call_args.args[2], "mount-probe-api-v2")
+
+    def test_explicit_readonly_tmpfs_override_cannot_hide_in_omitted_default_handling(self):
+        self.probe["HostConfig"]["Mounts"][0]["ReadOnly"] = True
+        with self.assertRaisesRegex(module.PreparationError, "MOUNT_PROBE_TMPFS_CHANGED"):
+            self.activation.mount_fingerprint("donor-id", self.paths, "mount-probe-api")
+        self.activation.start.assert_not_called()
 
     def test_modified_or_writable_probe_is_rejected_before_starting(self):
         original = copy.deepcopy(self.probe)

@@ -116,6 +116,13 @@ browser workflow checks, content/uncertainty controls, matched SQL comparison an
 version-specific performance evidence separate. Historic 1.8/1.9/1.10 results
 and manuscript claims are unchanged by this acceptance run.
 
+The contract CI job also packages a standalone Linux/amd64 native verifier after
+its race tests and vet checks. The artifact records the checked-out source commit,
+Go version, selected source/module hashes and binary hash; its retention is 14
+days. It contains no actor private keys or operator capture data. Packaging and
+unit-test success are not a live ledger audit; run the binary against the reviewed
+capture, public registry and gateway certificate pin and retain its actual report.
+
 References: [evaluation protocol](evidence-v2-protocol.md),
 [activation procedure](../security/evidence-v2-activation.md), and
 [Fabric transaction flow](https://hyperledger-fabric.readthedocs.io/en/release-2.5/txflow.html).

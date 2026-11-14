@@ -6,6 +6,8 @@ Evaluate whether the implementation binds enrolled actor intent, a particular pu
 
 Use a history-preserving, atomic SQL alternative with the same actor signatures, targets, policy predicates, version checks and evidence fields for functional comparison. A latest-policy-only system is an explicitly lossy ablation, not an adequate centralized baseline. SQL can also provide atomic mutation/receipt writes and signed records. Differences in institutional custody depend on separate administration, endorsement governance and independently trusted evidence anchors; the single-computer deployment does not measure those properties.
 
+The isolated [SQLite functional reference](sql-reference-v2.md) implements preserved policy history, actor signatures, target binding, expected versions and atomic policy/receipt/nonce writes. Its archive replay is a functional gate using recorded timestamps and a seeded publication. It does not provide an online SQL/Fabric performance comparison or a new independent publication trial.
+
 No superiority, scalability, clinical effectiveness, production security certification or publication acceptance is established by implementing these mechanisms. Feature-level related-work review must support any originality claim; adding Fabric, FHIR and IPFS together is not sufficient on its own.
 
 ## Version and evidence separation

@@ -25,7 +25,7 @@ jobs:
       - run: python -m unittest discover -s services/api/tests -v
         env:
           PYTHONPATH: services/api:.
-      - name: Operator preparation and activation boundaries (simulated)
+      - name: Operator/client controls and isolated SQL reference
         run: python -m unittest discover -s scripts/security/tests -v
       - name: Read-only nested mount probes (real Docker daemon)
         timeout-minutes: 6

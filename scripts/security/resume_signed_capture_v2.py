@@ -6,10 +6,12 @@ business-case journal, deployed source, containers and previous archives intact.
 Run the unchanged acceptance command afterwards to validate/package the window.
 """
 import argparse
+import base64
 import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 try:
@@ -22,19 +24,52 @@ require, digest = acceptance.require, acceptance.digest
 RUNNER_SHA256 = "861204425d3535e6243e620cc58a57e6e019a0df34e779f322fc160e4e04dcb1"
 CAPTURE_PATH = "/app-root/scripts/security/capture_evidence_window.py"
 
-# Running a file normally places its own directory, rather than /app, at the
-# front of sys.path. Execute the exact frozen helper with the image's app root
-# explicitly available. No module or persistent environment file is changed.
+# Both the missing application root and the CLI wire representation are fixed
+# only in this read-only subprocess. Fabric v2.5.4's --raw prints Go []byte
+# notation; --hex has an unambiguous representation for JSON AND protobuf bytes.
 BOOTSTRAP = r'''
-import hashlib,runpy,sys
+import base64,hashlib,json,re,runpy,subprocess,sys
 from pathlib import Path
+from types import SimpleNamespace
 path,expected,app_root,first,last,patient=sys.argv[1:]
 raw=Path(path).read_bytes()
 if hashlib.sha256(raw).hexdigest()!=expected:
     raise RuntimeError("FROZEN_CAPTURE_HELPER_CHANGED")
 sys.path.insert(0,app_root)
-sys.argv=[path,"--inside-container","--first",first,"--last",last,"--patient",patient]
-runpy.run_path(path,run_name="__main__")
+namespace=runpy.run_path(path,run_name="eal_frozen_capture")
+wire=[]
+def query_hex(command,**kwargs):
+    if command[:3]!=["peer","chaincode","query"] or command[-1:]!=["--raw"] or command.count("--raw")!=1:
+        raise RuntimeError("ONLY_FROZEN_READ_ONLY_QUERIES_ALLOWED")
+    channel=command[command.index("-C")+1]
+    chaincode=command[command.index("-n")+1]
+    args=json.loads(command[command.index("-c")+1])["Args"]
+    valid=(chaincode=="qscc" and len(args)==3 and args[:2]==["GetBlockByNumber",channel]
+           and args[2] in {str(n) for n in range(int(first),int(last)+1)})
+    valid=valid or (chaincode=="receipts" and args==["GetPatientTimeline",patient])
+    if channel!="mychannel" or not valid:
+        raise RuntimeError("QUERY_OUTSIDE_REVIEWED_CAPTURE_WINDOW")
+    result=subprocess.run(command[:-1]+["--hex"],**kwargs)
+    if result.returncode:
+        print("QUERY_ERROR="+chaincode+"|"+str(args),file=sys.stderr)
+        print(result.stderr.decode("utf-8",errors="replace")[-8000:],file=sys.stderr)
+        return result
+    encoded=result.stdout
+    if not isinstance(encoded,bytes) or re.fullmatch(rb"(?:[0-9a-f]{2})+\n?",encoded) is None:
+        print("QUERY_WIRE_PREFIX="+repr(encoded[:160]),file=sys.stderr)
+        raise RuntimeError("NONCANONICAL_HEX_QUERY_OUTPUT")
+    payload=bytes.fromhex(encoded.decode("ascii").removesuffix("\n"))
+    address=kwargs["env"]["CORE_PEER_ADDRESS"]
+    wire.append({"peer":address.split(":")[0],"peerAddress":address,"chaincode":chaincode,"arguments":args,
+        "encoding":"peer-query-hex","stdoutBase64":base64.b64encode(encoded).decode(),
+        "stdoutSHA256":hashlib.sha256(encoded).hexdigest(),"stderrSHA256":hashlib.sha256(result.stderr).hexdigest(),
+        "payloadSHA256":hashlib.sha256(payload).hexdigest(),"payloadBytes":len(payload)})
+    return subprocess.CompletedProcess(result.args,result.returncode,payload,result.stderr)
+# Replace only the frozen helper's subprocess reference. Application modules
+# and the real subprocess module are not monkey-patched.
+namespace["inside"].__globals__["subprocess"]=SimpleNamespace(PIPE=subprocess.PIPE,run=query_hex)
+capture=namespace["inside"](int(first),int(last),[patient])
+print(json.dumps({"schema":"EAL_HEX_CAPTURE_RECOVERY_V1","capture":capture,"wireObservations":wire},separators=(",",":")))
 '''
 
 
@@ -91,6 +126,38 @@ def validate_window(value, expected, first, last):
             and {r["id"]: r for r in receipts} == expected, "CAPTURE_OR_EXPORT_DISAGREEMENT:" + name)
 
 
+def validate_wire(value, observations, first, last, patient):
+    """Check each exact CLI stdout against its decoded export or protobuf bytes."""
+    endpoints = {name: f"{name}:{port}" for name, port, _ in acceptance.preparation.PEERS}
+    expected = {(name, "block", n) for name in endpoints for n in range(first, last + 1)}
+    expected |= {(name, "timeline", patient) for name in endpoints}
+    seen = set()
+    for row in observations:
+        name, args = row["peer"], row["arguments"]
+        require(name in endpoints and row.get("peerAddress") == endpoints[name]
+            and row.get("encoding") == "peer-query-hex", "UNEXPECTED_WIRE_QUERY_SOURCE")
+        encoded = base64.b64decode(row["stdoutBase64"], validate=True)
+        require(base64.b64encode(encoded).decode() == row["stdoutBase64"]
+            and digest(encoded) == row["stdoutSHA256"]
+            and re.fullmatch(rb"(?:[0-9a-f]{2})+\n?", encoded) is not None, "INVALID_HEX_WIRE_EVIDENCE")
+        payload = bytes.fromhex(encoded.decode("ascii").removesuffix("\n"))
+        require(digest(payload) == row["payloadSHA256"] and type(row["payloadBytes"]) is int
+            and len(payload) == row["payloadBytes"], "DECODED_WIRE_DIGEST_MISMATCH")
+        if row["chaincode"] == "qscc" and len(args) == 3 and args[:2] == ["GetBlockByNumber", "mychannel"]:
+            number = int(args[2])
+            key = (name, "block", number)
+            require(key in expected and args[2] == str(number), "UNEXPECTED_BLOCK_WIRE_QUERY")
+            block = value["peerBlocks"][name][number - first]
+            require(payload == base64.b64decode(block["protobufBase64"], validate=True), "NATIVE_BLOCK_WIRE_BYTES_DIFFER")
+        else:
+            key = (name, "timeline", patient)
+            require(row["chaincode"] == "receipts" and args == ["GetPatientTimeline", patient]
+                and json.loads(payload) == value["exports"][name], "TIMELINE_WIRE_EXPORT_DIFFERS")
+        require(key not in seen, "DUPLICATE_WIRE_QUERY")
+        seen.add(key)
+    require(seen == expected, "COMPLETE_SEVEN_PEER_WIRE_EVIDENCE_REQUIRED")
+
+
 def collect(run, engine=None):
     expected, first, last = validate_matrix(run)
     if engine is None:
@@ -98,34 +165,40 @@ def collect(run, engine=None):
             "docker-context", ["docker", "context", "inspect", "--format", "{{json .Endpoints.docker.Host}} "]))
         engine = activation.Engine(endpoint)
     facts = validate_live(run, engine)
-    previous = sorted(run.calls.directory.glob("*-capture-seven-peers.log"))
+    previous = sorted(run.calls.directory.glob("*-capture-seven-peers*.log"))
     require(any(b"ModuleNotFoundError: No module named 'app'" in p.read_bytes() for p in previous),
         "REVIEWED_IMPORT_FAILURE_LOG_REQUIRED")
     source_sha = digest(Path(__file__).read_bytes())
     run.public_file("capture-recovery-" + source_sha[:12] + ".py", Path(__file__).read_bytes())
     manifest = run.prepared["source"]["files"]
     frozen_sha = next(v["sha256"] for v in manifest if v["path"] == "scripts/security/capture_evidence_window.py")
-    metadata = {"schema": "EAL_CAPTURE_IMPORT_RECOVERY_V1", "activationSHA256": run.activation_sha,
+    metadata = {"schema": "EAL_CAPTURE_WIRE_RECOVERY_V2", "activationSHA256": run.activation_sha,
         "originalRunnerSHA256": RUNNER_SHA256, "recoverySHA256": source_sha,
         "bootstrapSHA256": digest(BOOTSTRAP.encode()), "frozenCaptureSHA256": frozen_sha,
         "firstBlock": first, "lastBlock": last, "patientPseudoId": run.patient,
         "originalFailure": "ModuleNotFoundError: No module named 'app'",
+        "characterizedWireFailure": "Legacy --raw formats []byte as a decimal list rather than native payload bytes",
+        "captureTransport": "Frozen bounded collector with a query-only --hex decoding adapter",
         "businessCaseJournalSHA256": digest(acceptance.json_bytes(run.state["cases"])),
         "previousCaptureLogs": [{"name": p.name, "sha256": digest(p.read_bytes())} for p in previous],
         "preflight": facts, "newBusinessHTTPPosts": 0, "servicesChanged": False,
         "nativeVerifier": "PENDING_INDEPENDENT_RAW_ARCHIVE_REVIEW"}
     run.public_file("CAPTURE-RECOVERY-INTENT-" + run.execution + ".json", acceptance.json_bytes(metadata))
-    destination = run.public / "ledger-window.json"
     try:
-        if destination.exists():
-            raw = destination.read_bytes()
-        else:
-            output = run.calls.run("capture-seven-peers-with-app-root", ["docker", "exec", "eal-api", "python", "-c", BOOTSTRAP,
-                CAPTURE_PATH, frozen_sha, "/app", str(first), str(last), run.patient], timeout=600)
-            lines = [line for line in output.splitlines() if line.startswith("{")]
-            require(len(lines) == 1, "CAPTURE_JSON_NOT_UNIQUE")
-            raw = lines[0].encode()
-        validate_window(json.loads(raw), expected, first, last)
+        output = run.calls.run("capture-seven-peers-with-hex", ["docker", "exec", "eal-api", "python", "-c", BOOTSTRAP,
+            CAPTURE_PATH, frozen_sha, "/app", str(first), str(last), run.patient], timeout=600)
+        lines = [line for line in output.splitlines() if line.startswith("{")]
+        require(len(lines) == 1, "CAPTURE_JSON_NOT_UNIQUE")
+        packet = json.loads(lines[0])
+        require(packet.get("schema") == "EAL_HEX_CAPTURE_RECOVERY_V1", "HEX_CAPTURE_PROTOCOL_REQUIRED")
+        value, observations = packet["capture"], packet["wireObservations"]
+        wire_name = "capture-wire-hex-" + run.execution + ".json"
+        wire_raw = acceptance.json_bytes(observations)
+        run.public_file(wire_name, wire_raw)
+        metadata.update(wireObservationsFile=wire_name, wireObservationsSHA256=digest(wire_raw))
+        validate_window(value, expected, first, last)
+        validate_wire(value, observations, first, last, run.patient)
+        raw = json.dumps(value, separators=(",", ":")).encode()
         run.public_file("ledger-window.json", raw)
     except BaseException as error:
         metadata.update(result="INCOMPLETE", error=str(error) if isinstance(error, acceptance.preparation.PreparationError) else type(error).__name__)

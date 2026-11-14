@@ -68,7 +68,7 @@ read-only reconciliation is retained as `COMPLETE_WITH_RECONCILIATION`, includin
 the original HTTP failure. The native verifier remains explicitly pending raw
 archive review. Preserve incomplete archives as well as successful ones.
 
-## Recovery of the mounted-helper import failure
+## Recovery of mounted-helper import and CLI encoding failures
 
 If all 20 original cases passed and ten receipts were observed, but collection
 failed with `ModuleNotFoundError: No module named 'app'`, use
@@ -77,9 +77,24 @@ acceptance runner. Supply the same activation report and reviewed digest.
 
 The recovery helper requires the completed matrix and original bounded window.
 It checks the current activation/image/package/registry bindings and seven-peer
-availability, then executes the exact frozen capture helper with `/app` explicitly
-on Python's module search path. This changes only that read-only subprocess;
-it does not edit deployed code, rebuild images or change a service environment.
+availability, then loads the exact frozen capture helper with `/app` explicitly
+on Python's module search path. A subsequent `JSONDecodeError` exposed another
+collector defect: legacy Fabric CLI `--raw` formats a Go `[]byte` as a decimal
+list, which is neither the JSON payload nor native protobuf bytes. This behavior
+is present in the [v2.5.4 CLI implementation](https://github.com/hyperledger/fabric/blob/v2.5.4/internal/peer/chaincode/common.go).
+
+The corrected recovery adapts only that frozen helper's query transport in the
+isolated subprocess. It permits the reviewed `GetBlockByNumber` and patient
+timeline queries, requests `--hex`, and decodes the exact bytes. It never guesses
+between raw/binary/list encodings or strips bytes from a decoded protobuf payload.
+For every block and timeline, public wire observations retain the CLI stdout,
+its digest and decoded-payload digest. Host checks tie each decoded block byte for
+byte to the seven-peer capture and each decoded timeline to its export. Missing,
+duplicated, malformed or disagreeing wire evidence stops collection. The original
+import failure and following JSON failure remain preserved as separate attempts.
+
+This changes only that read-only subprocess; it does not edit deployed code,
+rebuild images or change a service environment.
 It sends no business HTTP POSTs and does not unlock actor signing keys. It validates
 the seven exports against the ten original receipts before atomically publishing
 the missing `ledger-window.json`. Failed attempts and differing existing evidence
@@ -88,7 +103,7 @@ remain preserved. Collection recovery is not native block verification.
 After `CAPTURE_RECOVERY=COLLECTED`, run the original acceptance command unchanged.
 Its completed-case journal skips all 20 business POSTs; setup logins and read-only
 checks repeat. It validates the captured window and writes a new versioned ZIP.
-The first incomplete archive/summary, original command log and case evidence stay
+The first incomplete archive/summary, original command logs and case evidence stay
 intact. The recovery source, source/diagnostic fingerprints and outcome are
 included in the new public archive. Native verification is still pending.
 

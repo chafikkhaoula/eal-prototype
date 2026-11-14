@@ -68,6 +68,30 @@ read-only reconciliation is retained as `COMPLETE_WITH_RECONCILIATION`, includin
 the original HTTP failure. The native verifier remains explicitly pending raw
 archive review. Preserve incomplete archives as well as successful ones.
 
+## Recovery of the mounted-helper import failure
+
+If all 20 original cases passed and ten receipts were observed, but collection
+failed with `ModuleNotFoundError: No module named 'app'`, use
+`scripts/security/resume_signed_capture_v2.py` alongside the unchanged 318a648
+acceptance runner. Supply the same activation report and reviewed digest.
+
+The recovery helper requires the completed matrix and original bounded window.
+It checks the current activation/image/package/registry bindings and seven-peer
+availability, then executes the exact frozen capture helper with `/app` explicitly
+on Python's module search path. This changes only that read-only subprocess;
+it does not edit deployed code, rebuild images or change a service environment.
+It sends no business HTTP POSTs and does not unlock actor signing keys. It validates
+the seven exports against the ten original receipts before atomically publishing
+the missing `ledger-window.json`. Failed attempts and differing existing evidence
+remain preserved. Collection recovery is not native block verification.
+
+After `CAPTURE_RECOVERY=COLLECTED`, run the original acceptance command unchanged.
+Its completed-case journal skips all 20 business POSTs; setup logins and read-only
+checks repeat. It validates the captured window and writes a new versioned ZIP.
+The first incomplete archive/summary, original command log and case evidence stay
+intact. The recovery source, source/diagnostic fingerprints and outcome are
+included in the new public archive. Native verification is still pending.
+
 ## Next gate
 
 Review the public archive and execute the separately implemented native verifier

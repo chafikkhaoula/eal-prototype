@@ -23,6 +23,8 @@ import (
     "time"
 
     cb "github.com/hyperledger/fabric-protos-go-apiv2/common"
+    rw "github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset"
+    kv "github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset/kvrwset"
     mb "github.com/hyperledger/fabric-protos-go-apiv2/msp"
     ob "github.com/hyperledger/fabric-protos-go-apiv2/orderer"
     pb "github.com/hyperledger/fabric-protos-go-apiv2/peer"
@@ -46,7 +48,9 @@ type Candidate struct {
     Proposal []byte `json:"proposalBase64"`; SignedProposal []byte `json:"signedProposalBase64"`
     Envelope []byte `json:"envelopeBase64"`; Receipt json.RawMessage `json:"simulatedReceipt"`
     Endorsers []string `json:"endorsers"`; PreparedAt string `json:"preparedAt"`
+    PolicyRead PolicyRead `json:"policyRead"`
 }
+type PolicyRead struct { Key string `json:"key"`; Block uint64 `json:"block"`; TransactionIndex uint64 `json:"transactionIndex"` }
 type Input struct {
     Action string `json:"action"`; Config Config `json:"config"`
     Actor *ActorEnvelope `json:"actorEnvelope,omitempty"`; Candidates []Candidate `json:"candidates,omitempty"`
@@ -90,7 +94,7 @@ func dial(ctx context.Context,p Endpoint) (*grpc.ClientConn,error) {
 func proposal(id *Identity,c Config,chaincode string,args []string) (*pb.Proposal,*pb.SignedProposal,string,error) {
     nonce:=make([]byte,24);if _,e:=rand.Read(nonce);e!=nil{return nil,nil,"",e};txID:=digest(join(nonce,id.creator))
     ext,e:=marshal(&pb.ChaincodeHeaderExtension{ChaincodeId:&pb.ChaincodeID{Name:chaincode}});if e!=nil{return nil,nil,"",e}
-    ch,e:=marshal(&cb.ChannelHeader{Type:int32(cb.HeaderType_ENDORSER_TRANSACTION),Version:1,Timestamp:timestamppb.Now(),ChannelId:c.Channel,TxId:txID,Epoch:0,Extension:ext});if e!=nil{return nil,nil,"",e}
+    ch,e:=marshal(&cb.ChannelHeader{Type:int32(cb.HeaderType_ENDORSER_TRANSACTION),Timestamp:timestamppb.Now(),ChannelId:c.Channel,TxId:txID,Epoch:0,Extension:ext});if e!=nil{return nil,nil,"",e}
     sh,e:=marshal(&cb.SignatureHeader{Creator:id.creator,Nonce:nonce});if e!=nil{return nil,nil,"",e}
     header,e:=marshal(&cb.Header{ChannelHeader:ch,SignatureHeader:sh});if e!=nil{return nil,nil,"",e}
     argv:=make([][]byte,len(args));for i,arg:=range args{argv[i]=[]byte(arg)}
@@ -102,16 +106,32 @@ func proposal(id *Identity,c Config,chaincode string,args []string) (*pb.Proposa
 func validateResponse(p *pb.Proposal,r *pb.ProposalResponse,expectedMSP string) error {
     if r==nil || r.Response==nil || r.Response.Status!=200 || r.Endorsement==nil{return fmt.Errorf("endorsement rejected: %v",r.GetResponse())}
     prp:=new(pb.ProposalResponsePayload);if e:=proto.Unmarshal(r.Payload,prp);e!=nil{return e}
-    // ProposalHash is SHA256(header || proposal payload WITHOUT transient map),
-    // not SHA256(the entire serialized Proposal).
+    // Fabric protoutil.GetProposalHash1 (v2.5.4): the TWO header fields are
+    // concatenated directly. Neither the Header protobuf wrapper nor the
+    // serialized Proposal is part of the preimage. Transient data is excluded.
     cpp:=new(pb.ChaincodeProposalPayload);if e:=proto.Unmarshal(p.Payload,cpp);e!=nil{return e};cpp.TransientMap=nil
-    clean,e:=marshal(cpp);if e!=nil{return e};if !bytes.Equal(prp.ProposalHash,hash(join(p.Header,clean))){return fmt.Errorf("endorsed proposal hash differs")}
+    header:=new(cb.Header);if e:=proto.Unmarshal(p.Header,header);e!=nil{return e}
+    clean,e:=marshal(&pb.ChaincodeProposalPayload{Input:cpp.Input});if e!=nil{return e}
+    if !bytes.Equal(prp.ProposalHash,hash(join(join(header.ChannelHeader,header.SignatureHeader),clean))){return fmt.Errorf("endorsed proposal hash differs")}
     action:=new(pb.ChaincodeAction);if e:=proto.Unmarshal(prp.Extension,action);e!=nil{return e}
     if action.Response==nil || action.Response.Status!=200 || !proto.Equal(action.Response,r.Response){return fmt.Errorf("endorsed response differs")}
     identity:=new(mb.SerializedIdentity);if e:=proto.Unmarshal(r.Endorsement.Endorser,identity);e!=nil{return e}
     block,_:=pem.Decode(identity.IdBytes);if block==nil{return fmt.Errorf("endorser certificate required")};cert,e:=x509.ParseCertificate(block.Bytes);if e!=nil{return e}
     if identity.Mspid!=expectedMSP || !verify(cert,join(r.Payload,r.Endorsement.Endorser),r.Endorsement.Signature){return fmt.Errorf("endorser identity/signature differs")}
     return nil
+}
+func policyRead(p *pb.Proposal,action *pb.ChaincodeAction) (PolicyRead,error) {
+    cpp:=new(pb.ChaincodeProposalPayload);if e:=proto.Unmarshal(p.Payload,cpp);e!=nil{return PolicyRead{},e}
+    invocation:=new(pb.ChaincodeInvocationSpec);if e:=proto.Unmarshal(cpp.Input,invocation);e!=nil{return PolicyRead{},e}
+    spec:=invocation.ChaincodeSpec
+    if spec==nil || spec.ChaincodeId==nil || spec.ChaincodeId.Name!="receipts" || spec.Input==nil || len(spec.Input.Args)!=3 || string(spec.Input.Args[0])!="SubmitSignedRequest"{return PolicyRead{},fmt.Errorf("signed receipts invocation required")}
+    var body struct { Schema string `json:"schema"`; Operation string `json:"operation"`; Patient string `json:"patientPseudoId"` }
+    if e:=json.Unmarshal(spec.Input.Args[1],&body);e!=nil{return PolicyRead{},e}
+    if body.Schema!="EAL_SIGNED_REQUEST_V1" || body.Patient=="" || (body.Operation!="ACCESS_EVALUATE" && body.Operation!="CONSENT_REVOKE"){return PolicyRead{},fmt.Errorf("signed access/revoke intent required")}
+    key:="consent:"+body.Patient;sets:=new(rw.TxReadWriteSet);if e:=proto.Unmarshal(action.Results,sets);e!=nil{return PolicyRead{},e}
+    reads:=[]PolicyRead{}
+    for _,ns:=range sets.NsRwset {if ns.Namespace!="receipts"{continue};set:=new(kv.KVRWSet);if e:=proto.Unmarshal(ns.Rwset,set);e!=nil{return PolicyRead{},e};for _,r:=range set.Reads{if r.Key==key && r.Version!=nil{reads=append(reads,PolicyRead{Key:key,Block:r.Version.BlockNum,TransactionIndex:r.Version.TxNum})}}}
+    if len(reads)!=1{return PolicyRead{},fmt.Errorf("one existing consent-policy read version required")};return reads[0],nil
 }
 func prepare(ctx context.Context,c Config,id *Identity,actor ActorEnvelope) (*Candidate,error) {
     var body struct { Schema string `json:"schema"`; Operation string `json:"operation"` }
@@ -133,7 +153,9 @@ func prepare(ctx context.Context,c Config,id *Identity,actor ActorEnvelope) (*Ca
     payload,e:=marshal(&cb.Payload{Header:header,Data:txBytes});if e!=nil{return nil,e};signature,e:=id.sign(payload);if e!=nil{return nil,e}
     envelope,e:=marshal(&cb.Envelope{Payload:payload,Signature:signature});if e!=nil{return nil,e}
     proposalBytes,_:=marshal(p);signedBytes,_:=marshal(sp)
-    candidate:=&Candidate{Schema:schema,TxID:tx,Proposal:proposalBytes,SignedProposal:signedBytes,Envelope:envelope,Receipt:responses[0].Response.Payload,Endorsers:endorsers,PreparedAt:time.Now().UTC().Format(time.RFC3339Nano)}
+    prp:=new(pb.ProposalResponsePayload);if e=proto.Unmarshal(responses[0].Payload,prp);e!=nil{return nil,e};action:=new(pb.ChaincodeAction);if e=proto.Unmarshal(prp.Extension,action);e!=nil{return nil,e}
+    read,e:=policyRead(p,action);if e!=nil{return nil,e}
+    candidate:=&Candidate{Schema:schema,TxID:tx,Proposal:proposalBytes,SignedProposal:signedBytes,Envelope:envelope,Receipt:responses[0].Response.Payload,Endorsers:endorsers,PreparedAt:time.Now().UTC().Format(time.RFC3339Nano),PolicyRead:read}
     if e=validateCandidate(c,id,*candidate);e!=nil{return nil,e};return candidate,nil
 }
 func validateCandidate(c Config,id *Identity,candidate Candidate) error {
@@ -155,6 +177,7 @@ func validateCandidate(c Config,id *Identity,candidate Candidate) error {
     prp:=new(pb.ProposalResponsePayload);if e:=proto.Unmarshal(cap.Action.ProposalResponsePayload,prp);e!=nil{return e}
     action:=new(pb.ChaincodeAction);if e:=proto.Unmarshal(prp.Extension,action);e!=nil{return e}
     if action.ChaincodeId==nil || action.ChaincodeId.Name!=c.Chaincode || !bytes.Equal(action.GetResponse().GetPayload(),candidate.Receipt){return fmt.Errorf("simulated receipt differs")}
+    read,e:=policyRead(p,action);if e!=nil{return e};if read!=candidate.PolicyRead{return fmt.Errorf("candidate consent-policy read differs")}
     for i,end:=range cap.Action.Endorsements {
         if candidate.Endorsers[i]!=c.Peers[i].Address{return fmt.Errorf("candidate endorsing endpoint differs")}
         response:=&pb.ProposalResponse{Response:action.Response,Payload:cap.Action.ProposalResponsePayload,Endorsement:end}

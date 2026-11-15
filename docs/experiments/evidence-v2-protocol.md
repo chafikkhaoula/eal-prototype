@@ -33,6 +33,8 @@ Run these after matching source/registry/definition activation, using fresh synt
 
 For a bounded scheduling study, use ten repeats of each of the three access/revoke orders (30 trials), retaining both candidates, validation flags and a fresh post-revocation evaluation. Report the observed schedule distribution. Thirty successful trials do not prove universal security or a new MVCC algorithm. Capture all prerequisite publication/policy history in the audited window.
 
+The [signed scheduling coordinator](signed-scheduling-v2.md) prepares both candidates against the same consent read version before broadcast. Its reviewed enrollment has one existing synthetic patient; setup and revoke advance that patient's policy from version 3 through version 63. Report these as stateful repeats, not independent patient samples. Its 120 planned transaction submissions include setup and fresh post-revocation evaluations; an orderer acknowledgement and an incomplete capture cannot substitute for native commit validation.
+
 The included native verifier fixture contains six locally generated candidate envelopes (five valid, one MVCC-invalid); its controls are unit regressions, not this live campaign. Actor-proof failures normally produce no block transaction and must be recorded separately from ledger validation failures.
 
 ## Technical measurement

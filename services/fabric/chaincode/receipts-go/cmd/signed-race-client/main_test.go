@@ -6,6 +6,7 @@ import (
     "crypto/ecdsa"
     "crypto/elliptic"
     "crypto/rand"
+    "crypto/sha256"
     "crypto/tls"
     "crypto/x509"
     "crypto/x509/pkix"
@@ -21,6 +22,8 @@ import (
     "time"
 
     cb "github.com/hyperledger/fabric-protos-go-apiv2/common"
+    rw "github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset"
+    kv "github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset/kvrwset"
     mb "github.com/hyperledger/fabric-protos-go-apiv2/msp"
     ob "github.com/hyperledger/fabric-protos-go-apiv2/orderer"
     pb "github.com/hyperledger/fabric-protos-go-apiv2/peer"
@@ -44,7 +47,7 @@ func certFiles(t *testing.T,name string) (string,string,*Identity,tls.Certificat
 }
 type fakePeer struct {
     pb.UnimplementedEndorserServer
-    id *Identity; badHash bool; alternate bool
+    id *Identity; badHash bool; wrappedHeaderHash bool; alternate bool
     mu sync.Mutex; proposals int; block []byte
 }
 func (f *fakePeer) ProcessProposal(ctx context.Context,sp *pb.SignedProposal) (*pb.ProposalResponse,error) {
@@ -58,8 +61,16 @@ func (f *fakePeer) ProcessProposal(ctx context.Context,sp *pb.SignedProposal) (*
     }
     receipt:=[]byte(`{"id":"fixture-receipt","decision":"GRANTED"}`);if f.alternate{receipt=[]byte(`{"id":"different"}`)}
     response:=&pb.Response{Status:200,Payload:receipt}
-    action,e:=marshal(&pb.ChaincodeAction{ChaincodeId:&pb.ChaincodeID{Name:"receipts",Version:"1.11"},Response:response});if e!=nil{return nil,e}
-    proposalHash:=hash(join(p.Header,p.Payload));if f.badHash{proposalHash=hash(sp.ProposalBytes)}
+    kvBytes,e:=marshal(&kv.KVRWSet{Reads:[]*kv.KVRead{{Key:"consent:fixture-patient",Version:&kv.Version{BlockNum:7,TxNum:2}}}});if e!=nil{return nil,e}
+    results,e:=marshal(&rw.TxReadWriteSet{NsRwset:[]*rw.NsReadWriteSet{{Namespace:"receipts",Rwset:kvBytes}}});if e!=nil{return nil,e}
+    action,e:=marshal(&pb.ChaincodeAction{ChaincodeId:&pb.ChaincodeID{Name:"receipts",Version:"1.11"},Response:response,Results:results});if e!=nil{return nil,e}
+    // Independent fixture follows Fabric v2.5.4 protoutil/txutils.go, not the
+    // candidate validator. Include only the two serialized header fields and
+    // a freshly marshaled input-only ChaincodeProposalPayload.
+    header:=new(cb.Header);if e:=proto.Unmarshal(p.Header,header);e!=nil{return nil,e}
+    clean,e:=marshal(&pb.ChaincodeProposalPayload{Input:cpp.Input});if e!=nil{return nil,e}
+    h:=sha256.New();h.Write(header.ChannelHeader);h.Write(header.SignatureHeader);h.Write(clean)
+    proposalHash:=h.Sum(nil);if f.badHash{proposalHash=hash(sp.ProposalBytes)};if f.wrappedHeaderHash{proposalHash=hash(join(p.Header,clean))}
     payload,e:=marshal(&pb.ProposalResponsePayload{ProposalHash:proposalHash,Extension:action});if e!=nil{return nil,e}
     signature,e:=f.id.sign(join(payload,f.id.creator));if e!=nil{return nil,e}
     return &pb.ProposalResponse{Response:response,Payload:payload,Endorsement:&pb.Endorsement{Endorser:f.id.creator,Signature:signature}},nil
@@ -84,7 +95,7 @@ func harness(t *testing.T) (Config,*Identity,[]*fakePeer,*fakeOrderer) {
     loaded,e:=loadIdentity(c);if e!=nil{t.Fatal(e)};return c,loaded,peers,orderer
 }
 func candidate(t *testing.T,c Config,id *Identity) Candidate {
-    t.Helper();value,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","operation":"ACCESS_EVALUATE"}`,Signature:"fixture-actor-proof"});if e!=nil{t.Fatal(e)};return *value
+    t.Helper();value,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","patientPseudoId":"fixture-patient","operation":"ACCESS_EVALUATE"}`,Signature:"fixture-actor-proof"});if e!=nil{t.Fatal(e)};return *value
 }
 func TestEndorsementPreparationDoesNotBroadcast(t *testing.T) {
     c,id,peers,orderer:=harness(t);value:=candidate(t,c,id)
@@ -93,8 +104,10 @@ func TestEndorsementPreparationDoesNotBroadcast(t *testing.T) {
     if len(orderer.envelopes)!=0{t.Fatal("preparation broadcast a transaction")}
     var decoded Candidate;raw,e:=json.Marshal(value);if e!=nil{t.Fatal(e)};if e=readJSON(raw,&decoded);e!=nil{t.Fatal(e)};if !bytes.Equal(decoded.Envelope,value.Envelope){t.Fatal("candidate persistence changed envelope bytes")}
 }
-func TestLegacyWholeProposalHashIsRejected(t *testing.T) {c,id,peers,_:=harness(t);peers[1].badHash=true;if _,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","operation":"ACCESS_EVALUATE"}`});e==nil{t.Fatal("wrong proposal hash accepted")}}
-func TestDifferentEndorsementSimulationsAreRejected(t *testing.T) {c,id,peers,_:=harness(t);peers[2].alternate=true;if _,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","operation":"CONSENT_REVOKE"}`});e==nil{t.Fatal("different simulation accepted")}}
+func TestLegacyWholeProposalHashIsRejected(t *testing.T) {c,id,peers,_:=harness(t);peers[1].badHash=true;if _,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","patientPseudoId":"fixture-patient","operation":"ACCESS_EVALUATE"}`});e==nil{t.Fatal("wrong proposal hash accepted")}}
+func TestSerializedHeaderWrapperHashIsRejected(t *testing.T) {c,id,peers,_:=harness(t);peers[1].wrappedHeaderHash=true;if _,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","patientPseudoId":"fixture-patient","operation":"ACCESS_EVALUATE"}`});e==nil{t.Fatal("wrapped Header hash accepted")}}
+func TestTransientDataIsExcludedFromProposalHash(t *testing.T) {c,id,peers,_:=harness(t);p,sp,_,e:=proposal(id,c,"receipts",[]string{"SubmitSignedRequest","fixture","signature"});if e!=nil{t.Fatal(e)};cpp:=new(pb.ChaincodeProposalPayload);if e=proto.Unmarshal(p.Payload,cpp);e!=nil{t.Fatal(e)};cpp.TransientMap=map[string][]byte{"fixture-secret":[]byte("must-not-enter-transaction")};p.Payload=mustProto(t,cpp);sp.ProposalBytes=mustProto(t,p);sp.Signature,e=id.sign(sp.ProposalBytes);if e!=nil{t.Fatal(e)};response,e:=peers[0].ProcessProposal(context.Background(),sp);if e!=nil{t.Fatal(e)};if e=validateResponse(p,response,"Org1MSP");e!=nil{t.Fatal(e)}}
+func TestDifferentEndorsementSimulationsAreRejected(t *testing.T) {c,id,peers,_:=harness(t);peers[2].alternate=true;if _,e:=prepare(context.Background(),c,id,ActorEnvelope{Body:`{"schema":"EAL_SIGNED_REQUEST_V1","patientPseudoId":"fixture-patient","operation":"CONSENT_REVOKE"}`});e==nil{t.Fatal("different simulation accepted")}}
 func TestCandidateTamperingCannotBeBroadcast(t *testing.T) {c,id,_,orderer:=harness(t);value:=candidate(t,c,id);value.Envelope[len(value.Envelope)-1]^=1;if _,e:=submit(context.Background(),c,id,[]Candidate{value},false);e==nil{t.Fatal("tampered envelope accepted")};if len(orderer.envelopes)!=0{t.Fatal("tampered envelope sent")}}
 func TestConcurrentPairUsesTwoBroadcastsWithoutCommitWait(t *testing.T) {c,id,_,orderer:=harness(t);a,b:=candidate(t,c,id),candidate(t,c,id);orderer.gate=make(chan struct{});ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel();results,e:=submit(ctx,c,id,[]Candidate{a,b},true);if e!=nil{t.Fatal(e)};if len(results)!=2 || results[0].Status!="SUCCESS" || results[1].Status!="SUCCESS"{t.Fatalf("pair not released together: %+v",results)};if len(orderer.envelopes)!=2{t.Fatal("pair broadcast count differs")}}
 func TestLostBroadcastReplyIsUnknownAndNeverRetried(t *testing.T) {c,id,_,orderer:=harness(t);value:=candidate(t,c,id);orderer.fail=true;results,e:=submit(context.Background(),c,id,[]Candidate{value},false);if e!=nil{t.Fatal(e)};if len(results)!=1 || results[0].Status!="UNKNOWN" || len(orderer.envelopes)!=1{t.Fatal("lost acknowledgement was retried or declared committed")}}

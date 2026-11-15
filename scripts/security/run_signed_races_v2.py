@@ -72,11 +72,12 @@ def decode_config(settings, pin, certificate, key):
 
 
 class Race(acceptance.Acceptance):
-    def __init__(self, activation_path, activation_sha256, client, client_sha256):
+    def __init__(self, activation_path, activation_sha256, client, client_sha256, *, campaign="signed-races-v2"):
         self.activation_path, self.activation_sha = activation_path, activation_sha256
         self.activation, self.prepared, self.preparation_dir, self.signer = acceptance.read_context(activation_path, activation_sha256)
         self.client_private = self.preparation_dir.parent
-        name = "signed-races-v2-" + activation_sha256[:12]
+        require(campaign in {"signed-races-v2", "signed-races-v2-json-recovery"}, "REVIEWED_CAMPAIGN_NAME_REQUIRED")
+        name = campaign + "-" + activation_sha256[:12]
         self.private = self.client_private / name
         self.private.mkdir(mode=0o700, exist_ok=True)
         self.public = Path.home() / "eal-experiment-runs" / name
@@ -420,6 +421,9 @@ print(json.dumps({"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}))
             "firstBlock": self.state["firstBlock"], "lastBlock": self.state.get("captureLastBlock"), "trials": trials,
             "error": error, "servicesChanged": False, "performanceMeasurement": False,
             "nativeVerifier": "PENDING_SEPARATE_RAW_ARCHIVE_REVIEW", "newPublications": 0,
+            "recovery": self.state.get("recovery"),
+            "preservedSetupSubmissions": 1 if self.state.get("recovery") else 0,
+            "newPlannedTransactionSubmissions": 119 if self.state.get("recovery") else 120,
             "limits": "Repeated stateful trials on one enrolled patient and one host; operator-provided capture anchors; no protected content release test"}
         self.public_file("SUMMARY-" + self.execution + ".json", json_bytes(self.clean(summary)))
         files = sorted(p for p in self.public.rglob("*") if p.is_file() and not p.name.startswith(("MANIFEST-", ".")))

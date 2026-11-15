@@ -19,6 +19,7 @@ import (
     "math/big"
     "net"
     "os"
+    "reflect"
     "sync"
     "time"
 
@@ -47,6 +48,7 @@ type Candidate struct {
     Schema string `json:"schema"`; TxID string `json:"txId"`
     Proposal []byte `json:"proposalBase64"`; SignedProposal []byte `json:"signedProposalBase64"`
     Envelope []byte `json:"envelopeBase64"`; Receipt json.RawMessage `json:"simulatedReceipt"`
+    ReceiptPayload []byte `json:"simulatedReceiptPayloadBase64,omitempty"`
     Endorsers []string `json:"endorsers"`; PreparedAt string `json:"preparedAt"`
     PolicyRead PolicyRead `json:"policyRead"`
 }
@@ -64,6 +66,34 @@ func join(a,b []byte) []byte { return append(append([]byte{},a...),b...) }
 func readJSON(raw []byte,v any) error {
     d:=json.NewDecoder(bytes.NewReader(raw)); d.DisallowUnknownFields()
     if e:=d.Decode(v);e!=nil{return e};if e:=d.Decode(new(any));e!=io.EOF{return fmt.Errorf("one JSON object required")};return nil
+}
+// The receipt projection is ordinary JSON passed through the Python client.
+// Its whitespace and property order are not signed. Authoritative receipt
+// bytes remain inside the endorsed ChaincodeAction and signed envelope.
+// Keep their base64 copy byte-exact, and compare the projection structurally.
+func receiptValue(raw []byte) (any,error) {
+    d:=json.NewDecoder(bytes.NewReader(raw));d.UseNumber()
+    var value func(int) (any,error)
+    value=func(depth int) (any,error) {
+        if depth>64{return nil,fmt.Errorf("receipt JSON nesting limit")}
+        token,e:=d.Token();if e!=nil{return nil,e}
+        delim,ok:=token.(json.Delim);if !ok{return token,nil}
+        switch delim {
+        case '{':
+            object:=map[string]any{}
+            for d.More(){key,e:=d.Token();if e!=nil{return nil,e};name,ok:=key.(string);if !ok{return nil,fmt.Errorf("JSON property required")};if _,exists:=object[name];exists{return nil,fmt.Errorf("duplicate receipt JSON property")};v,e:=value(depth+1);if e!=nil{return nil,e};object[name]=v}
+            end,e:=d.Token();if e!=nil || end!=json.Delim('}'){return nil,fmt.Errorf("receipt JSON object incomplete")};return object,nil
+        case '[':
+            array:=[]any{};for d.More(){v,e:=value(depth+1);if e!=nil{return nil,e};array=append(array,v)}
+            end,e:=d.Token();if e!=nil || end!=json.Delim(']'){return nil,fmt.Errorf("receipt JSON array incomplete")};return array,nil
+        default:return nil,fmt.Errorf("unexpected receipt JSON delimiter")
+        }
+    }
+    result,e:=value(0);if e!=nil{return nil,e};if _,e=d.Token();e!=io.EOF{return nil,fmt.Errorf("one receipt JSON value required")}
+    if _,ok:=result.(map[string]any);!ok{return nil,fmt.Errorf("receipt JSON object required")};return result,nil
+}
+func sameReceiptJSON(wire,projection []byte) bool {
+    a,e:=receiptValue(wire);if e!=nil{return false};b,e:=receiptValue(projection);return e==nil && reflect.DeepEqual(a,b)
 }
 func loadIdentity(c Config) (*Identity,error) {
     if c.Channel!="mychannel" || c.Chaincode!="receipts" || c.MSP!="Org1MSP" || len(c.GatewayPin)!=64 || len(c.Peers)!=3 { return nil,fmt.Errorf("reviewed three-endorser configuration required") }
@@ -155,7 +185,7 @@ func prepare(ctx context.Context,c Config,id *Identity,actor ActorEnvelope) (*Ca
     proposalBytes,_:=marshal(p);signedBytes,_:=marshal(sp)
     prp:=new(pb.ProposalResponsePayload);if e=proto.Unmarshal(responses[0].Payload,prp);e!=nil{return nil,e};action:=new(pb.ChaincodeAction);if e=proto.Unmarshal(prp.Extension,action);e!=nil{return nil,e}
     read,e:=policyRead(p,action);if e!=nil{return nil,e}
-    candidate:=&Candidate{Schema:schema,TxID:tx,Proposal:proposalBytes,SignedProposal:signedBytes,Envelope:envelope,Receipt:responses[0].Response.Payload,Endorsers:endorsers,PreparedAt:time.Now().UTC().Format(time.RFC3339Nano),PolicyRead:read}
+    candidate:=&Candidate{Schema:schema,TxID:tx,Proposal:proposalBytes,SignedProposal:signedBytes,Envelope:envelope,Receipt:responses[0].Response.Payload,ReceiptPayload:responses[0].Response.Payload,Endorsers:endorsers,PreparedAt:time.Now().UTC().Format(time.RFC3339Nano),PolicyRead:read}
     if e=validateCandidate(c,id,*candidate);e!=nil{return nil,e};return candidate,nil
 }
 func validateCandidate(c Config,id *Identity,candidate Candidate) error {
@@ -176,7 +206,8 @@ func validateCandidate(c Config,id *Identity,candidate Candidate) error {
     if !bytes.Equal(cap.ChaincodeProposalPayload,p.Payload) || cap.Action==nil || len(cap.Action.Endorsements)!=len(c.Peers){return fmt.Errorf("proposal/action payload differs")}
     prp:=new(pb.ProposalResponsePayload);if e:=proto.Unmarshal(cap.Action.ProposalResponsePayload,prp);e!=nil{return e}
     action:=new(pb.ChaincodeAction);if e:=proto.Unmarshal(prp.Extension,action);e!=nil{return e}
-    if action.ChaincodeId==nil || action.ChaincodeId.Name!=c.Chaincode || !bytes.Equal(action.GetResponse().GetPayload(),candidate.Receipt){return fmt.Errorf("simulated receipt differs")}
+    if action.ChaincodeId==nil || action.ChaincodeId.Name!=c.Chaincode || !sameReceiptJSON(action.GetResponse().GetPayload(),candidate.Receipt){return fmt.Errorf("simulated receipt differs")}
+    if len(candidate.ReceiptPayload)>0 && !bytes.Equal(action.GetResponse().GetPayload(),candidate.ReceiptPayload){return fmt.Errorf("simulated receipt wire bytes differ")}
     read,e:=policyRead(p,action);if e!=nil{return e};if read!=candidate.PolicyRead{return fmt.Errorf("candidate consent-policy read differs")}
     for i,end:=range cap.Action.Endorsements {
         if candidate.Endorsers[i]!=c.Peers[i].Address{return fmt.Errorf("candidate endorsing endpoint differs")}

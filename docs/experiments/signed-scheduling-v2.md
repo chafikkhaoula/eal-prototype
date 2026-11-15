@@ -31,6 +31,44 @@ The original acceptance capture is required at SHA-256
 `a9dec06e81eeba5f8ffa9f220e83938e76e0826df46f8a6a77d9dc93f8d75160`.
 An unexpected policy or unjournaled receipt stops the run.
 
+## Characterized JSON bridge failure and reviewed recovery
+
+The first 1b1e44f live attempt stopped before its first candidate broadcast.
+Its failed capture SHA-256 is
+`7f170eade5989a278b80827722146a4de05750ee237ace946c8b898a823f57fc`.
+It contains zero completed trials and one committed setup transaction, policy
+version 4. Both candidate receipts have the same JSON values as their endorsed
+payloads, but Python reserialization changes whitespace/property ordering. The
+original native helper compared those JSON projections byte-for-byte and
+returned `simulated receipt differs` before opening a broadcast connection.
+The original synthetic Go-to-Go serialization control did not exercise this
+Python bridge; the added regressions do.
+
+Candidate receipt projections now use a strict structural JSON comparison
+(duplicate properties and changed values are rejected). Exact signed proposal,
+endorsement and envelope bytes remain checked. New candidates also retain the
+exact endorsed receipt payload separately as base64, checked byte-for-byte.
+Nested signed request/policy snapshot strings are never normalized.
+
+`recover_signed_races_json_v2.py` is restricted to this reviewed failed archive,
+original runner/client digests and unchanged private journal. It requires the
+exact local pre-broadcast error log, seven read-only QSCC not-found responses
+for both retired transaction IDs, equal before/after height 58299, and seven
+matching timeline exports containing exactly the original ten receipts plus
+the committed version-4 setup. Any unresolved query, changed history or other
+failure stops before new business submissions.
+
+Only after those checks does it create a separate
+`signed-races-v2-json-recovery-<activation-prefix>` campaign. The original failed
+archive/journal stay intact, and the failed archive is included in the new
+evidence. The existing setup is preserved; both old signed candidate intents
+are retired and replaced with fresh request IDs and freshly endorsed envelopes.
+The 30-trial plan therefore retains 120 total submissions, including one
+preserved setup and 119 planned new submissions. No completed or failed business
+outcome is silently discarded: the original attempt completed zero trials, and
+its technical failure, two unused candidates and setup provenance are retained.
+Recovery is still subject to separate native archive audit after actual capture.
+
 ## Endorsement and evidence
 
 `cmd/signed-race-client` is an operator tool, not chaincode or a deployed API

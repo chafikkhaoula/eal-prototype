@@ -121,3 +121,32 @@ func TestStatusChecksExactEnvelopeAndNativeInvalidFlag(t *testing.T) {
 }
 func TestMissingTransactionIsNotADeclaredFailureOrSuccess(t *testing.T) {c,id,_,_:=harness(t);value:=candidate(t,c,id);result,e:=status(context.Background(),c,id,value);if e!=nil{t.Fatal(e)};if result["observed"]!=false || result["validationName"]!=nil{t.Fatal("not found query invented validation status")}}
 func TestGatewayPinAndEndorserOrganizationsAreEnforced(t *testing.T) {c,_,_,_:=harness(t);c.GatewayPin=string(bytes.Repeat([]byte{'0'},64));if _,e:=loadIdentity(c);e==nil{t.Fatal("wrong pin accepted")};raw,e:=os.ReadFile(c.Certificate);if e!=nil{t.Fatal(e)};p,_:=pem.Decode(raw);c.GatewayPin=digest(p.Bytes);c.Peers[2].MSP=c.Peers[0].MSP;if _,e:=loadIdentity(c);e==nil{t.Fatal("duplicate MSP accepted")}}
+
+func pythonRoundTrip(t *testing.T,candidate Candidate) Candidate {
+    t.Helper();raw,e:=json.Marshal(candidate);if e!=nil{t.Fatal(e)};var data any
+    // A generic JSON map (as used by Python json.loads/json.dumps) changes
+    // object ordering and adds insignificant whitespace inside RawMessage.
+    if e=json.Unmarshal(raw,&data);e!=nil{t.Fatal(e)};raw,e=json.MarshalIndent(data,"","  ");if e!=nil{t.Fatal(e)}
+    var result Candidate;if e=readJSON(raw,&result);e!=nil{t.Fatal(e)};return result
+}
+func TestPythonJSONRoundTripPreservesSignedEnvelopeAndCanBroadcast(t *testing.T) {
+    c,id,_,orderer:=harness(t);original:=candidate(t,c,id);roundtrip:=pythonRoundTrip(t,original)
+    if bytes.Equal(original.Receipt,roundtrip.Receipt){t.Fatal("fixture must reproduce the old byte-comparison failure")}
+    if !bytes.Equal(original.Envelope,roundtrip.Envelope) || !bytes.Equal(original.ReceiptPayload,roundtrip.ReceiptPayload){t.Fatal("signed/native bytes changed")}
+    results,e:=submit(context.Background(),c,id,[]Candidate{roundtrip},false);if e!=nil{t.Fatal(e)}
+    if len(results)!=1 || results[0].Status!="SUCCESS" || len(orderer.envelopes)!=1{t.Fatal("JSON roundtrip blocked the valid broadcast")}
+}
+func TestPythonJSONRoundTripStillRejectsAlteredReceiptBeforeBroadcast(t *testing.T) {
+    c,id,_,orderer:=harness(t);value:=pythonRoundTrip(t,candidate(t,c,id));value.Receipt=[]byte(`{"decision":"DENIED","id":"fixture-receipt"}`)
+    if _,e:=submit(context.Background(),c,id,[]Candidate{value},false);e==nil{t.Fatal("altered receipt projection accepted")};if len(orderer.envelopes)!=0{t.Fatal("altered projection broadcast")}
+}
+func TestNativeReceiptBase64MustMatchEndorsedPayloadExactly(t *testing.T) {
+    c,id,_,orderer:=harness(t);value:=pythonRoundTrip(t,candidate(t,c,id));value.ReceiptPayload=append(value.ReceiptPayload,' ')
+    if _,e:=submit(context.Background(),c,id,[]Candidate{value},false);e==nil{t.Fatal("altered raw receipt copy accepted")};if len(orderer.envelopes)!=0{t.Fatal("altered native bytes broadcast")}
+}
+func TestReceiptComparisonRejectsDuplicatePropertiesAndChangedStrings(t *testing.T) {
+    good:=[]byte(`{"id":"x","snapshot":"{\"version\":4}","valid":true}`)
+    for _,bad:=range []string{`{"id":"x","id":"x","snapshot":"{\"version\":4}","valid":true}`,`{"id":"x","snapshot":"{ \"version\":4}","valid":true}`,`{"id":"x","snapshot":"{\"version\":4}","valid":1}`,`[]`,`{"id":"x"} {"id":"x"}`} {
+        if sameReceiptJSON(good,[]byte(bad)){t.Fatalf("receipt projection change accepted: %s",bad)}
+    }
+}

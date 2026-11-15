@@ -1,0 +1,6 @@
+ARG EAL_API_BASE
+FROM ${EAL_API_BASE}
+COPY sql_reference_v2.py sql_http_reference_v2.py seed_sql_http_v2.py /opt/eal-sql/
+RUN mkdir -p /app/data/identity /sql-data
+ENV PYTHONPATH=/opt/eal-sql:/app PYTHONDONTWRITEBYTECODE=1 EAL_SQL_DATABASE=/sql-data/reference.sqlite
+CMD ["uvicorn", "sql_http_reference_v2:create_from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

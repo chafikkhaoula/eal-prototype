@@ -27,9 +27,16 @@ jobs:
           PYTHONPATH: services/api:.
       - name: Operator/client controls and isolated SQL reference
         run: python -m unittest discover -s scripts/security/tests -v
+        env:
+          PYTHONPATH: services/api:.
       - name: Read-only nested mount probes (real Docker daemon)
         timeout-minutes: 6
         run: python -m unittest scripts.security.tests.test_mount_probe_docker -v
+        env:
+          EAL_DOCKER_INTEGRATION: '1'
+      - name: Isolated SQL HTTP startup, durable restart and read-only identity (real Docker)
+        timeout-minutes: 10
+        run: python -m unittest scripts.security.tests.test_sql_http_docker_v2 -v
         env:
           EAL_DOCKER_INTEGRATION: '1'
   contract-and-verifier:

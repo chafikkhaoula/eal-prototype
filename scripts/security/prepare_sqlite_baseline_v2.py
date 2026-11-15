@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import zipfile
+from urllib.parse import quote
 
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
@@ -94,7 +95,8 @@ def prepare(args):
         context=private/'build-context';context.mkdir(mode=0o700)
         for file in FILES:shutil.copyfile(ROOT/'scripts/experiments'/file,context/file)
         shutil.copyfile(library,context/'libsqlite3.so.0')
-        image_tag='eal-sql-http:sqlite-'+VERSION+'-'+args.library_sha256[:12]
+        image_tag='eal-sql-http:sqlite-'+VERSION+'-'+args.library_sha256[:12]+'-'+owner[:12]
+        require(engine.call('GET','/images/'+quote(image_tag,safe='')+'/json',missing=True) is None,'EXISTING_SQLITE_IMAGE_TAG_REQUIRES_REVIEW')
         calls.run('build-corrected-sql-only-image',['docker','build','--pull=false','--network=none',
             '--build-arg','EAL_API_BASE='+tag,'--build-arg','EAL_SQLITE_LIBRARY_SHA256='+args.library_sha256,
             '-f',str(context/'Dockerfile.sql-pinned-v2'),'-t',image_tag,str(context)],timeout=240)

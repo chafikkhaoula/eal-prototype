@@ -4,6 +4,7 @@ The upstream version/source ID and actual loaded .so must all match. A numeric
 Debian version or an LD_LIBRARY_PATH value alone is not build evidence.
 """
 import hashlib
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,7 @@ SOURCE_URL = 'https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip'
 
 def runtime_facts(expected_library_sha256):
     if not re.fullmatch(r'[0-9a-f]{64}', expected_library_sha256): raise RuntimeError('SQLITE_LIBRARY_DIGEST_REQUIRED')
-    with sqlite3.connect(':memory:') as con:
+    with closing(sqlite3.connect(':memory:')) as con:
         source_id = con.execute('SELECT sqlite_source_id()').fetchone()[0]
         options = sorted(r[0] for r in con.execute('PRAGMA compile_options'))
     if sqlite3.sqlite_version != VERSION or source_id != SOURCE_ID:

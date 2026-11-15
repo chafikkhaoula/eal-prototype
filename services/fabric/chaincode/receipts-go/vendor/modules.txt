@@ -33,6 +33,7 @@ github.com/hyperledger/fabric-protos-go-apiv2/ledger/queryresult
 github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset
 github.com/hyperledger/fabric-protos-go-apiv2/ledger/rwset/kvrwset
 github.com/hyperledger/fabric-protos-go-apiv2/msp
+github.com/hyperledger/fabric-protos-go-apiv2/orderer
 github.com/hyperledger/fabric-protos-go-apiv2/peer
 # github.com/josharian/intern v1.0.0
 ## explicit; go 1.5
@@ -168,3 +169,4 @@ google.golang.org/protobuf/types/known/timestamppb
 # gopkg.in/yaml.v3 v3.0.1
 ## explicit
 gopkg.in/yaml.v3
+

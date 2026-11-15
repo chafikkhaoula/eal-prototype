@@ -68,6 +68,26 @@ jobs:
           path: ${{ runner.temp }}/eal-native-verifier/
           if-no-files-found: error
           retention-days: 14
+      - name: Package split-endorsement race client
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          EAL_RACE_DIR="$RUNNER_TEMP/eal-signed-race-client"
+          mkdir -p "$EAL_RACE_DIR"
+          go build -mod=vendor -trimpath -ldflags="-s -w" -o "$EAL_RACE_DIR/signed-race-client" ./cmd/signed-race-client
+          git rev-parse HEAD > "$EAL_RACE_DIR/SOURCE_COMMIT"
+          go version > "$EAL_RACE_DIR/GO_VERSION"
+          sha256sum go.mod go.sum vendor/modules.txt cmd/signed-race-client/*.go vendor/github.com/hyperledger/fabric-protos-go-apiv2/orderer/*.go > "$EAL_RACE_DIR/SOURCE_FILES.sha256"
+          cd "$EAL_RACE_DIR"
+          sha256sum signed-race-client > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eal-signed-race-client-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/eal-signed-race-client/
+          if-no-files-found: error
+          retention-days: 14
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

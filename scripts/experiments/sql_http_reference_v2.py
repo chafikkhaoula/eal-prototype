@@ -147,7 +147,10 @@ def create_application(database, source_root, expected_sources, seed_metadata):
             wal = con.execute("PRAGMA journal_mode").fetchone()[0]
             synchronous = con.execute("PRAGMA synchronous").fetchone()[0]
             receipts = con.execute("SELECT count(*) FROM receipts").fetchone()[0]
+            sqlite_source = con.execute("SELECT sqlite_source_id()").fetchone()[0]
+            compile_options = [r[0] for r in con.execute("PRAGMA compile_options")]
         return {"status": "ok", "backend": SCHEMA, "sqliteVersion": sqlite3.sqlite_version,
+            "sqliteSourceId": sqlite_source, "sqliteCompileOptions": compile_options,
             "journalMode": wal, "synchronous": synchronous, "registrySHA256": database.registry_hash,
             "profileVersion": database.profile, "sourceFiles": actual, "seed": seed_metadata,
             "receiptCount": receipts, "serverClock": datetime.now(timezone.utc).isoformat(),

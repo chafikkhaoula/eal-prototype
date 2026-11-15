@@ -80,10 +80,15 @@ class SQLHTTPDockerTests(unittest.TestCase):
         reply=http.request(base,'POST','/access-request',envelope,login['body']['token'])
         self.assertEqual(reply['httpStatus'],200,reply);self.assertEqual(reply['body']['decision'],'GRANTED')
         rid=reply['body']['receiptId'];engine.call('POST','/containers/'+name+'/stop?t=5');engine.call('POST','/containers/'+name+'/start')
+        # Ephemeral host ports may be reassigned across a Docker restart. The
+        # production pilot uses a fixed loopback port; this CI fixture uses 0.
+        port=engine.inspect(name)['NetworkSettings']['Ports']['8000/tcp'][0]['HostPort']
+        base='http://127.0.0.1:'+port
         for _ in range(80):
             result=http.request(base,'GET','/requests/'+rid,token=login['body']['token'],timeout=.3)
             if result['httpStatus']==200:break
             time.sleep(.2)
+        self.assertEqual(result['httpStatus'],200,{'response':result,'logs':subprocess.check_output(['docker','logs',name]).decode()})
         self.assertEqual(result['body']['receipt'],reply['body']['receipt'])
         self.assertEqual({m['Destination'] for m in state['Mounts']},{'/sql-data','/app/data/identity'})
         self.assertFalse(next(m['RW'] for m in state['Mounts'] if m['Destination']=='/app/data/identity'))

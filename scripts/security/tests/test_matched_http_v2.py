@@ -134,6 +134,14 @@ class HTTPReferenceTests(unittest.TestCase):
 
 
 class MeasurementControls(unittest.TestCase):
+    def test_dockerfile_base_uses_reviewed_tag_even_when_container_config_is_an_image_id(self):
+        engine=Mock();engine.image.return_value={'Id':'sha256:reviewed'}
+        report={'images':{'api':{'tag':'eal-api:v2-fixture','id':'sha256:reviewed'}}}
+        self.assertEqual(operator.verified_base_tag(engine,report),'eal-api:v2-fixture')
+        engine.image.assert_called_once_with('eal-api:v2-fixture')
+        engine.image.return_value={'Id':'sha256:other'}
+        with self.assertRaisesRegex(operator.preparation.PreparationError,'TAG_NO_LONGER_PINNED'):operator.verified_base_tag(engine,report)
+
     def test_http_500_non_json_preserves_status_body_and_timing_without_retry(self):
         calls=[]
         class Handler(BaseHTTPRequestHandler):

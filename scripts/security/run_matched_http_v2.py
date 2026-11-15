@@ -35,6 +35,15 @@ NATIVE_FILES = ('app/main.py', 'app/core/auth.py', 'app/core/config.py', 'app/ro
 TOOLS = ('sql_reference_v2.py', 'sql_http_reference_v2.py', 'seed_sql_http_v2.py', 'Dockerfile.sql-http-v2')
 SCHEMA = 'EAL_MATCHED_HTTP_PILOT_V1'
 
+
+def verified_base_tag(engine, report):
+    # Activated containers use an image ID in Config.Image. Dockerfile FROM
+    # needs the reviewed local tag, independently resolved back to that ID.
+    image = report['images']['api']; tag = image['tag']
+    require(isinstance(tag,str) and tag.startswith('eal-api:v2-')
+        and engine.image(tag)['Id'] == image['id'], 'API_BASE_TAG_NO_LONGER_PINNED')
+    return tag
+
 # Hex avoids peer CLI's pretty-printing of raw JSON string fields. Export only
 # this patient's receipts, without the UI's quadratic related-event expansion.
 TIMELINE = r'''
@@ -161,6 +170,11 @@ class Pilot(acceptance.Acceptance):
                 'Existing Fabric peers/orderers remain running during both arms; no equal-cost topology claim',
                 'Request ACK latency excludes async downstream work and clinical content retrieval',
                 'Performance capture uses API receipts and timeline export; full native block audit is separate']}))
+        base_tag = verified_base_tag(self.engine, self.activation)
+        tag = 'eal-sql-http:pilot-' + self.activation_sha[:12]
+        self.calls.run('build-isolated-sql-http', ['docker','build','--pull=false','--network=none','--build-arg','EAL_API_BASE='+base_tag,
+            '-f',str(ROOT/'scripts/experiments/Dockerfile.sql-http-v2'),'-t',tag,str(ROOT/'scripts/experiments')], timeout=240)
+        self.state['sqlImage'] = self.engine.image(tag)['Id']
         self.event({'stage': 'preflight', 'policyVersion': policy['version'], 'receipts': len(self.source_receipts)})
         self.state['started'] = True; self.save()
         print('PREFLIGHT=PASS|CHAINCODE=1.11|PEERS=7|PILOT_ONLY', flush=True)
@@ -190,12 +204,7 @@ class Pilot(acceptance.Acceptance):
         require({r['id']:r for r in rows} == {r['id']:r for r in self.source_receipts + [setup]}, 'UNJOURNALED_SETUP_HISTORY_REQUIRES_REVIEW')
         seed = {'registrySHA256': self.activation['registrySHA256'], 'patient': self.patient, 'policy': self.policy, 'receipts': rows}
         self.public_file('SQL-SEED.json', http.canonical(seed))
-        seed_sha = digest(http.canonical(seed)); tag = 'eal-sql-http:pilot-' + self.activation_sha[:12]
-        base_tag = self.api['Config']['Image']
-        require(self.engine.image(base_tag)['Id'] == self.activation['images']['api']['id'], 'API_BASE_TAG_NO_LONGER_PINNED')
-        self.calls.run('build-isolated-sql-http', ['docker','build','--pull=false','--network=none','--build-arg','EAL_API_BASE='+base_tag,
-            '-f',str(ROOT/'scripts/experiments/Dockerfile.sql-http-v2'),'-t',tag,str(ROOT/'scripts/experiments')], timeout=240)
-        image = self.engine.image(tag)['Id']
+        seed_sha = digest(http.canonical(seed)); image = self.state['sqlImage']
         self.engine.call('POST','/volumes/create', {'Name': self.volume, 'Labels': {'eal.research.owner': self.state['name']}})
         config = sidecar_configuration(self.api, image, self.state['name'], self.volume, seed_sha, self.native_sources)
         # A separate network-disabled helper initializes only the new volume.

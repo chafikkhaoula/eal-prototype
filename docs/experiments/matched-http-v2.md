@@ -76,6 +76,10 @@ costs. The host, filesystem, storage caching and fsync behavior constrain the
 interpretation of durability. See the primary SQLite documentation for
 [WAL](https://www.sqlite.org/wal.html) and
 [`synchronous`](https://www.sqlite.org/pragma.html#pragma_synchronous).
+The pilot records the SQLite version, source ID and compile options. Review
+those before freezing the full protocol, including the documented
+[WAL-reset fix and backports](https://www.sqlite.org/wal.html#the_wal_reset_bug);
+an operating-system backport cannot be inferred from the numeric version alone.
 
 ## Operation and interruption
 

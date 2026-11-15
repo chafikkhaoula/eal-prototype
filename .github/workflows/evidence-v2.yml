@@ -64,7 +64,7 @@ jobs:
               stream.write('EAL_SQLITE_TEST_SHA256='+metadata['librarySHA256']+'\n')
           PY
       - name: Transaction, crypto, concurrent HTTP and recorded-time replay on pinned SQLite
-        run: python -m unittest scripts.security.tests.test_sql_reference_v2 scripts.security.tests.test_matched_http_v2 scripts.security.tests.test_sqlite_baseline_v2 -v
+        run: python -m unittest scripts.security.tests.test_sql_reference_v2 scripts.security.tests.test_matched_http_v2 scripts.security.tests.test_sqlite_baseline_v2 scripts.security.tests.test_matched_full_v2 -v
         env:
           PYTHONPATH: services/api:.
       - name: Pinned SQLite inside the derived SQL-only image (real Docker)

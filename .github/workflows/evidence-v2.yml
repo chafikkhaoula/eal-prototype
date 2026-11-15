@@ -39,6 +39,45 @@ jobs:
         run: python -m unittest scripts.security.tests.test_sql_http_docker_v2 -v
         env:
           EAL_DOCKER_INTEGRATION: '1'
+  sqlite-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r services/api/requirements.txt
+      - name: Build pinned upstream SQLite (verify official source SHA3 before compilation)
+        run: |
+          python -m scripts.experiments.build_sqlite_baseline_v2 --output "$RUNNER_TEMP/eal-sqlite-3.54.1"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          folder=Path(os.environ['RUNNER_TEMP'])/'eal-sqlite-3.54.1'
+          metadata=json.loads((folder/'BUILD.json').read_text())
+          with open(os.environ['GITHUB_ENV'],'a') as stream:
+              stream.write('LD_LIBRARY_PATH='+str(folder)+'\n')
+              stream.write('EAL_SQLITE_TEST_LIBRARY='+str(folder/'libsqlite3.so.0')+'\n')
+              stream.write('EAL_SQLITE_TEST_SHA256='+metadata['librarySHA256']+'\n')
+          PY
+      - name: Transaction, crypto, concurrent HTTP and recorded-time replay on pinned SQLite
+        run: python -m unittest scripts.security.tests.test_sql_reference_v2 scripts.security.tests.test_matched_http_v2 scripts.security.tests.test_sqlite_baseline_v2 -v
+        env:
+          PYTHONPATH: services/api:.
+      - name: Pinned SQLite inside the derived SQL-only image (real Docker)
+        timeout-minutes: 10
+        run: python -m unittest scripts.security.tests.test_sql_http_docker_v2 -v
+        env:
+          EAL_DOCKER_INTEGRATION: '1'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: eal-sqlite-3.54.1-linux-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/eal-sqlite-3.54.1/
+          if-no-files-found: error
+          retention-days: 14
   contract-and-verifier:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -30,8 +31,16 @@ class SQLHTTPDockerTests(unittest.TestCase):
         base='eal-sql-http-test-base:'+token;derived='eal-sql-http-test:'+token
         subprocess.run(['docker','build','-t',base,str(ROOT/'services/api')],check=True,timeout=420)
         self.addCleanup(lambda:subprocess.run(['docker','image','rm',base],capture_output=True,timeout=30))
-        subprocess.run(['docker','build','--network=none','--pull=false','--build-arg','EAL_API_BASE='+base,
-            '-f',str(ROOT/'scripts/experiments/Dockerfile.sql-http-v2'),'-t',derived,str(ROOT/'scripts/experiments')],check=True,timeout=120)
+        context=ROOT/'scripts/experiments';dockerfile=context/'Dockerfile.sql-http-v2';extra=[]
+        pinned=os.environ.get('EAL_SQLITE_TEST_LIBRARY')
+        if pinned:
+            temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);context=Path(temporary.name)
+            for file in ('sql_reference_v2.py','sql_http_reference_v2.py','seed_sql_http_v2.py','sqlite_baseline_v2.py','check_sqlite_pilot_v2.py','Dockerfile.sql-pinned-v2'):
+                shutil.copyfile(ROOT/'scripts/experiments'/file,context/file)
+            shutil.copyfile(pinned,context/'libsqlite3.so.0');dockerfile=context/'Dockerfile.sql-pinned-v2'
+            extra=['--build-arg','EAL_SQLITE_LIBRARY_SHA256='+os.environ['EAL_SQLITE_TEST_SHA256']]
+        subprocess.run(['docker','build','--network=none','--pull=false','--build-arg','EAL_API_BASE='+base,*extra,
+            '-f',str(dockerfile),'-t',derived,str(context)],check=True,timeout=120)
         self.addCleanup(lambda:subprocess.run(['docker','image','rm',derived],capture_output=True,timeout=30))
         endpoint=os.environ.get('DOCKER_HOST') or json.loads(subprocess.check_output(['docker','context','inspect','--format','{{json .Endpoints.docker.Host}}'],text=True))
         engine=activation.Engine(endpoint);containers=[];volumes=[]
@@ -72,6 +81,12 @@ class SQLHTTPDockerTests(unittest.TestCase):
             time.sleep(.2)
         self.assertEqual(health['httpStatus'],200,subprocess.check_output(['docker','logs',name]).decode())
         self.assertEqual(health['body']['sourceFiles'],source);self.assertEqual(health['body']['synchronous'],2)
+        if pinned:
+            from scripts.experiments.sqlite_baseline_v2 import VERSION,SOURCE_ID
+            proof=http.request(base,'GET','/health/sqlite-build')
+            self.assertEqual(proof['httpStatus'],200,proof);self.assertEqual(proof['body']['version'],VERSION)
+            self.assertEqual(proof['body']['sourceId'],SOURCE_ID)
+            self.assertEqual(proof['body']['librarySHA256'],os.environ['EAL_SQLITE_TEST_SHA256'])
         login=http.request(base,'POST','/auth/login',{'username':'requester','password':pw})
         self.assertEqual(login['httpStatus'],200,login)
         now=datetime.now(timezone.utc)

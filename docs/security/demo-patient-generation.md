@@ -58,3 +58,29 @@ registry, leaving already allocated IDs in it. Deploy the matching registry
 and package together and retain the allocation database. Outside the opted-in
 demo, the allocation endpoint is disabled and unallocated synthetic IDs do not
 appear in patient scope responses.
+
+## Start the isolated demo on WSL
+
+The launcher uses the already prepared stage containing a clean checkout at
+`ebad074`, the original public registry and the new `pool/` files. It uses
+`~/fabric-samples/bin` by default and needs Docker Compose and Go 1.22 or newer.
+For a different installation, supply `--fabric-samples`.
+
+Run `scripts/security/launch_generate_id_demo.py` with `--stage` set to the
+parent directory of `pool`, and `--registry-sha256` set to the value printed
+by the preparer. It creates a private `isolated-demo/` directory there, builds
+two new application images, and creates a single peer, single orderer Fabric
+channel in the demo's own Compose project. It reuses the cached software
+images from the local research setup and copies the six existing demo password
+hashes into the new project's private identity directory. It does not read
+plaintext passwords or copy the research ledger or clinical data.
+
+After `DEMO=READY`, open [the demo Publish page](http://127.0.0.1:3100/publish)
+and sign in using an existing demo account and password. As `admin1` or
+`clinician1`, generate an ID and publish a synthetic observation. Check that the
+same ID appears in Consent, Access and Audit for accounts enrolled for it. The
+demo's Fabric, FHIR, IPFS and API data are separate from anything on port 3000.
+Its one organization Fabric setup is for checking functionality.
+
+The same launch command can be resumed after a restart. `STOP_DEMO` pauses
+the separate project without removing its data.

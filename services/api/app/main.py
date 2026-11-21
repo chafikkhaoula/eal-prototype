@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import get_allowed_roles_for_path, is_open_path, verify_access_token
 from app.routers.health import router as health_router
@@ -13,6 +14,8 @@ from app.routers.access import router as access_router
 from app.routers.verify import router as verify_router
 from app.routers.benchmark import router as benchmark_router
 from app.routers.auth import router as auth_router
+from app.routers.demo_patients import router as demo_patients_router
+from app.services.demo_patients import is_demo_patient, scoped_patients
 
 app = FastAPI(title="EAL Gateway", version="0.2.0")
 
@@ -59,12 +62,15 @@ async def authz_middleware(request: Request, call_next):
             content={"detail": f"Role '{user_role}' is not allowed to access this endpoint"},
         )
 
+    if any(is_demo_patient(p) for p in payload.get("patients", [])):
+        payload["patients"] = await run_in_threadpool(scoped_patients, payload["patients"])
     request.state.user = payload
     return await call_next(request)
 
 
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(demo_patients_router)
 app.include_router(publish_router)
 app.include_router(publish_async_router)
 app.include_router(documents_router)

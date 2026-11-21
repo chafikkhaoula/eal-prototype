@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { apiGet } from "../../lib/api";
-import { getStoredSession, type SessionUser } from "../../lib/session";
+import { loadPatientScope, preferredPatient } from "../../lib/patientScope";
+import type { SessionUser } from "../../lib/session";
 import { SigningKeyControl, SignedOutcome, useSignedAction } from "../../components/SignedAction";
 type Publication = { id: string; resourceType: string; bundleCID?: string; fileCID?: string };
 export default function AccessPage() {
@@ -9,7 +10,13 @@ export default function AccessPage() {
   const [publications, setPublications] = useState<Publication[]>([]), [publicationId, setPublicationId] = useState("");
   const [part, setPart] = useState("bundle"), [purpose, setPurpose] = useState("treatment"), [loadError, setLoadError] = useState("");
   const action = useSignedAction();
-  useEffect(() => { const u = getStoredSession()?.user ?? null; setUser(u); setPatient(u?.patients[0] ?? ""); }, []);
+  useEffect(() => {
+    let active = true;
+    void loadPatientScope().then(u => {
+      if (active) { setUser(u); setPatient(preferredPatient(u?.patients ?? [])); }
+    });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     let cancelled = false; setPublications([]); setPublicationId(""); setLoadError("");
     if (patient) apiGet<{ publications: Publication[] }>("/publications/" + encodeURIComponent(patient))

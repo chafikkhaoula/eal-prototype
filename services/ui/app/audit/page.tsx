@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { apiGet } from "../../lib/api";
-import { getStoredSession } from "../../lib/session";
+import { loadPatientScope, preferredPatient } from "../../lib/patientScope";
 
 type LinksBlock = {
   correlationId: string;
@@ -136,8 +136,17 @@ function escapeHtml(value: string) {
 }
 
 export default function AuditPage() {
-  const [patientPseudoId, setPatientPseudoId] = useState("bench-audit-001");
-  useEffect(() => setPatientPseudoId(getStoredSession()?.user.patients[0] ?? ""), []);
+  const [patientPseudoId, setPatientPseudoId] = useState("");
+  const [patients, setPatients] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void loadPatientScope().then(user => {
+      if (!active || !user) return;
+      setPatients(user.patients);
+      setPatientPseudoId(current => current || preferredPatient(user.patients));
+    });
+    return () => { active = false; };
+  }, []);
   const [kindFilter, setKindFilter] = useState("all");
   const [decisionFilter, setDecisionFilter] = useState("all");
 
@@ -302,10 +311,14 @@ export default function AuditPage() {
             Patient pseudonym
             <input
               data-testid="audit-patient"
+              list="audit-patient-scope"
               value={patientPseudoId}
               onChange={(event) => setPatientPseudoId(event.target.value)}
               required
             />
+            <datalist id="audit-patient-scope">
+              {patients.map(patient => <option key={patient} value={patient} />)}
+            </datalist>
           </label>
 
           <label>

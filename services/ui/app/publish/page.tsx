@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, apiPostForm } from "../../lib/api";
+import { loadPatientScope, preferredPatient, rememberPatient } from "../../lib/patientScope";
 import { getStoredSession } from "../../lib/session";
 import { FormSection } from "../../components/WorkspaceForm";
 
@@ -149,31 +150,13 @@ function SummaryRow({
   );
 }
 
-function makePatientPseudoId() {
-  const now = new Date();
-  const yyyy = String(now.getFullYear());
-  const mm = String(now.getMonth() + 1).padStart(2, "0");
-  const dd = String(now.getDate()).padStart(2, "0");
-  const stamp = `${yyyy}${mm}${dd}`;
-
-  let randomPart = "";
-
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    randomPart = crypto.randomUUID().replaceAll("-", "").slice(0, 8).toLowerCase();
-  } else {
-    randomPart = Math.random().toString(36).slice(2, 10).toLowerCase();
-  }
-
-  return `eal-pat-${stamp}-${randomPart}`;
-}
-
 export default function PublishPage() {
   const [tab, setTab] = useState<"observation" | "document">("observation");
 
-  const [obsPatientPseudoId, setObsPatientPseudoId] = useState("eal-pat-20260310-demo01");
+  const [obsPatientPseudoId, setObsPatientPseudoId] = useState("");
   const [obsPatientGender, setObsPatientGender] = useState("female");
   const [obsPatientBirthDate, setObsPatientBirthDate] = useState("1999-05-10");
-  const [obsOrganizationId, setObsOrganizationId] = useState("org-A");
+  const [obsOrganizationId, setObsOrganizationId] = useState("");
   const [obsPurpose, setObsPurpose] = useState("treatment");
   const [obsCode, setObsCode] = useState("59408-5");
   const [obsSystem, setObsSystem] = useState("http://loinc.org");
@@ -187,10 +170,10 @@ export default function PublishPage() {
   const [obsSubmitToFhir, setObsSubmitToFhir] = useState("false");
   const [obsEvidenceMode, setObsEvidenceMode] = useState<"sync" | "async">("sync");
 
-  const [docPatientPseudoId, setDocPatientPseudoId] = useState("eal-pat-20260310-demo02");
+  const [docPatientPseudoId, setDocPatientPseudoId] = useState("");
   const [docPatientGender, setDocPatientGender] = useState("female");
   const [docPatientBirthDate, setDocPatientBirthDate] = useState("1999-05-10");
-  const [docOrganizationId, setDocOrganizationId] = useState("org-A");
+  const [docOrganizationId, setDocOrganizationId] = useState("");
   const [docPurpose, setDocPurpose] = useState("treatment");
   const [docTypeCode, setDocTypeCode] = useState("34108-1");
   const [docTypeSystem, setDocTypeSystem] = useState("http://loinc.org");
@@ -200,9 +183,23 @@ export default function PublishPage() {
   const [docSubmitToFhir, setDocSubmitToFhir] = useState("false");
   const [docFile, setDocFile] = useState<File | null>(null);
 
+  const [patients, setPatients] = useState<string[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [generationNotice, setGenerationNotice] = useState("");
+  const generationInProgress = useRef(false);
+  const generationRequest = useRef<{ token: string; id: string } | null>(null);
   useEffect(() => {
-    const user = getStoredSession()?.user;
-    if (user) { setObsOrganizationId(user.organization); setDocOrganizationId(user.organization); setObsPatientPseudoId(user.patients[0] ?? ""); setDocPatientPseudoId(user.patients[0] ?? ""); }
+    let active = true;
+    void loadPatientScope().then(user => {
+      if (!active || !user) return;
+      const patient = preferredPatient(user.patients);
+      setPatients(current => [...new Set([...user.patients, ...current])]);
+      setObsOrganizationId(current => current || user.organization);
+      setDocOrganizationId(current => current || user.organization);
+      setObsPatientPseudoId(current => current || patient);
+      setDocPatientPseudoId(current => current || patient);
+    });
+    return () => { active = false; };
   }, []);
   const [queueStatus, setQueueStatus] = useState<Record<string, unknown> | null>(null);
   const [resultData, setResultData] = useState<PublishResult | null>(null);
@@ -275,16 +272,45 @@ export default function PublishPage() {
     setDocTypeDisplay(preset.display);
   }
 
-  function generateObservationPatientId() {
-    setObsPatientPseudoId(makePatientPseudoId());
-  }
-
-  function generateDocumentPatientId() {
-    setDocPatientPseudoId(makePatientPseudoId());
+  async function generatePatientId() {
+    if (busy || generationInProgress.current) return;
+    generationInProgress.current = true;
+    setGenerating(true);
+    setBusy(true);
+    setGenerationNotice("");
+    setError("");
+    setFormErrors({});
+    setResultData(null);
+    try {
+      const session = getStoredSession();
+      if (!session) throw new Error("Sign in to generate a patient ID.");
+      if (generationRequest.current?.token !== session.token) {
+        generationRequest.current = { token: session.token, id: crypto.randomUUID() };
+      }
+      const { patientPseudoId, organizationId } = await apiPost<{ patientPseudoId: string; organizationId: string }>(
+        "/demo-patients/generate", { requestId: generationRequest.current.id },
+      );
+      if (getStoredSession()?.token !== session.token) return;
+      setObsPatientPseudoId(patientPseudoId);
+      setDocPatientPseudoId(patientPseudoId);
+      setObsOrganizationId(organizationId);
+      setDocOrganizationId(organizationId);
+      setPatients(current => [...new Set([...current, patientPseudoId])]);
+      rememberPatient(patientPseudoId);
+      setGenerationNotice("New synthetic patient ready. You can publish for this patient now.");
+      generationRequest.current = null;
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      generationInProgress.current = false;
+      setGenerating(false);
+      setBusy(false);
+    }
   }
 
   async function handleObservationSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || generationInProgress.current) return;
     const nextErrors: Record<string, string> = {};
 
     if (!obsPatientPseudoId.trim()) nextErrors.obsPatientPseudoId = "Patient pseudonym is required.";
@@ -340,6 +366,7 @@ export default function PublishPage() {
 
   async function handleDocumentSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || generationInProgress.current) return;
     const nextErrors: Record<string, string> = {};
 
     if (!docPatientPseudoId.trim()) nextErrors.docPatientPseudoId = "Patient pseudonym is required.";
@@ -395,6 +422,9 @@ export default function PublishPage() {
 
   return (
     <>
+      <datalist id="publish-patient-scope">
+        {patients.map(patient => <option key={patient} value={patient} />)}
+      </datalist>
       <section className="heroCard">
         <div className="heroContent">
           <div>
@@ -450,6 +480,7 @@ export default function PublishPage() {
                   Patient pseudonym
                   <input
                     data-testid="publish-observation-patient"
+                    list="publish-patient-scope"
                     value={obsPatientPseudoId}
                     onChange={(event) => setObsPatientPseudoId(event.target.value)}
                     required
@@ -458,10 +489,10 @@ export default function PublishPage() {
                 <button
                   type="button"
                   className="chipButton"
-                  onClick={generateObservationPatientId}
+                  onClick={() => void generatePatientId()}
                   disabled={busy}
                 >
-                  Generate ID
+                  {generating ? "Generating…" : "Generate ID"}
                 </button>
               </div>
 
@@ -626,10 +657,10 @@ export default function PublishPage() {
               <div className="patientIdRow">
                 <label>
                   Patient pseudonym
-                  <input data-testid="publish-document-patient" value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
+                  <input data-testid="publish-document-patient" list="publish-patient-scope" value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
                 </label>
-                <button type="button" className="chipButton" onClick={generateDocumentPatientId} disabled={busy}>
-                  Generate ID
+                <button type="button" className="chipButton" onClick={() => void generatePatientId()} disabled={busy}>
+                  {generating ? "Generating…" : "Generate ID"}
                 </button>
               </div>
               <div className="grid two">
@@ -739,6 +770,10 @@ export default function PublishPage() {
             </FormSection>
           </form>
         </section>
+      ) : null}
+
+      {generationNotice && !error && !resultData ? (
+        <p className="card" role="status">{generationNotice}</p>
       ) : null}
 
       {error ? (

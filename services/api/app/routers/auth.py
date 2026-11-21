@@ -1,5 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from app.services.demo_patients import scoped_patients
 from app.core.auth import authenticate_user, create_access_token
 
 router = APIRouter()
@@ -18,7 +20,9 @@ async def login(payload: LoginRequest):
         raise HTTPException(status_code=503, detail="Identity configuration unavailable") from error
     if not user:
         raise HTTPException(status_code=401, detail="Invalid username or password")
-    return {"status":"ok", "token":create_access_token(user), "user":public(user)}
+    session_user = public(user)
+    session_user["patients"] = await run_in_threadpool(scoped_patients, session_user["patients"])
+    return {"status":"ok", "token":create_access_token(user), "user":session_user}
 
 @router.get("/auth/me")
 async def me(request: Request):

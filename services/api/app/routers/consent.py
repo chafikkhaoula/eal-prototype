@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from cryptography.exceptions import InvalidSignature
 from app.clients.fabric import get_active_consent_policy, read_receipt
+from app.services.demo_patients import is_demo_patient
 from app.services.signed_requests import (SignedEnvelope, SignedServiceUnavailable, SignedConflict,
                                          SignedOutcomeUnknown, verify_envelope, submit_signed)
 
@@ -10,6 +11,9 @@ router = APIRouter()
 async def execute_signed(envelope, request, operation):
     try:
         body,actor,rid = verify_envelope(envelope,request.state.user,operation)
+        patient = body["patientPseudoId"]
+        if is_demo_patient(patient) and patient not in request.state.user["patients"]:
+            raise PermissionError("Synthetic patient not allocated")
         if operation == "ACCESS_EVALUATE":
             try:
                 published = await run_in_threadpool(read_receipt,body["parameters"]["publishReceiptId"])

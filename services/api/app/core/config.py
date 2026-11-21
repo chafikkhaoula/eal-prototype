@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     EAL_AUTH_USERS_PATH: str = "/app/data/identity/users.json"
     EAL_ACTOR_REGISTRY_PATH: str = "/app/data/identity/actors.json"
 
+    EAL_DEMO_PATIENTS_ENABLED: bool = False
+    EAL_DEMO_PATIENTS_DB: str = "/app/data/demo_patients.sqlite3"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

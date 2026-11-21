@@ -266,7 +266,7 @@ class Commands:
         self.path = path
         path.mkdir(mode=0o700, exist_ok=True)
 
-    def run(self, step, args, *, timeout=60, check=True, quiet=False, env=None, cwd=None):
+    def run(self, step, args, *, timeout=60, check=True, quiet=False, record=False, env=None, cwd=None):
         if not quiet:
             print(f"STEP={step}", flush=True)
         try:
@@ -277,7 +277,7 @@ class Commands:
             if check:
                 raise DemoError(f"TIMEOUT:{step}") from error
             result = subprocess.CompletedProcess(args, 124, "", "Probe timed out\n")
-        if not quiet or result.returncode:
+        if record or not quiet or result.returncode:
             (self.path / f"{step}.log").write_text(result.stdout + result.stderr)
         if check and result.returncode:
             raise DemoError(f"COMMAND_FAILED:{step}")
@@ -413,6 +413,32 @@ def prepare_images(source, project, run):
     return tags
 
 
+def orderer_channel_names(result):
+    if result.returncode:
+        return None
+    output = result.stdout.strip()
+    if output.startswith("Status:"):
+        status, _, output = output.partition("\n")
+        if status.strip() != "Status: 200":
+            return None
+    try:
+        body = json.loads(output)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or "channels" not in body:
+        return None
+    channels = body["channels"]
+    # Fabric marshals a nil channel slice as null before the first join.
+    if channels is None:
+        return set()
+    if not isinstance(channels, list) or any(
+        not isinstance(entry, dict) or not isinstance(entry.get("name"), str) or not entry["name"]
+        for entry in channels
+    ):
+        return None
+    return {entry["name"] for entry in channels}
+
+
 def activate_fabric(compose, run, package_id):
     orderer_tls = f"/demo-crypto/{ORDERER_NODE}/tls"
     peer_tls = f"/demo-crypto/{PEER_NODE}/tls/ca.crt"
@@ -430,24 +456,29 @@ def activate_fabric(compose, run, package_id):
         return run.run(step, args, check=False, quiet=True, timeout=10)
 
     def list_channels():
-        result = no_fail("orderer-channel-list", [*admin, "list", *admin_options])
-        if result.returncode:
-            return None
-        start = result.stdout.find("{")
-        try:
-            value = json.JSONDecoder().raw_decode(result.stdout[start:])[0] if start >= 0 else None
-            return value if isinstance(value, dict) and isinstance(value.get("channels"), list) else None
-        except ValueError:
-            return None
+        return orderer_channel_names(run.run(
+            "orderer-channel-list", [*admin, "list", *admin_options],
+            check=False, quiet=True, record=True, timeout=10,
+        ))
 
-    wait_for("demo-orderer", lambda: list_channels() is not None, timeout=100)
-    channels = (list_channels() or {}).get("channels", [])
-    if CHANNEL not in {c.get("name") for c in channels}:
-        run.run("join-demo-orderer", [*admin, "join", "--channelID", CHANNEL,
-                "--config-block", "/demo-artifacts/demo.block", *admin_options], timeout=40)
-    wait_for("demo-orderer-channel", lambda: CHANNEL in {
-        c.get("name") for c in (list_channels() or {}).get("channels", [])
-    }, timeout=80)
+    before_join = None
+    def orderer_ready():
+        nonlocal before_join
+        before_join = list_channels()
+        return before_join is not None
+
+    try:
+        wait_for("demo-orderer", orderer_ready, timeout=100)
+        if CHANNEL not in before_join:
+            run.run("join-demo-orderer", [*admin, "join", "--channelID", CHANNEL,
+                    "--config-block", "/demo-artifacts/demo.block", *admin_options], timeout=40)
+        wait_for("demo-orderer-channel", lambda: CHANNEL in (list_channels() or set()), timeout=80)
+    except DemoError:
+        run.run("demo-orderer-container-status", [*compose, "ps", "--all", "orderer"],
+                check=False, quiet=True, record=True, timeout=12)
+        run.run("demo-orderer-container-logs", [*compose, "logs", "--no-color", "--tail", "50", "orderer"],
+                check=False, quiet=True, record=True, timeout=12)
+        raise
 
     def peer_channel_info():
         return no_fail("demo-peer-channel-info", [*cli, "channel", "getinfo", "-c", CHANNEL])

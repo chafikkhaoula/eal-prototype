@@ -26,8 +26,9 @@ class FabricLifecycleFixture:
         success, output = True, ""
         if step == "orderer-channel-list":
             output = "Status: 200\n" + json.dumps({
-                "channels": [{"name": "ealgenerate"}] if self.channel else []
-            })
+                "systemChannel": None,
+                "channels": [{"name": "ealgenerate"}] if self.channel else None,
+            }, indent=2)
         elif step == "demo-peer-channel-info":
             success = self.peer_joined
         elif step == "query-demo-package":
@@ -61,6 +62,23 @@ class FabricLifecycleFixture:
 
 
 class GenerateIDLauncherTests(unittest.TestCase):
+    def test_osnadmin_requires_a_successful_channel_list_response(self):
+        def parse(payload, returncode=0):
+            return demo.orderer_channel_names(CompletedProcess([], returncode, payload, ""))
+        self.assertEqual(parse('Status: 200\n{"systemChannel":null,"channels":null}'), set())
+        self.assertEqual(parse('Status: 200\n{"channels":[]}'), set())
+        self.assertEqual(parse('Status: 200\n{"channels":[{"name":"ealgenerate"}]}'), {"ealgenerate"})
+        for payload in (
+            'Status: 403\n{"channels":null}',
+            'Status: 200\n{"error":"unavailable"}',
+            'Status: 200\n{"channels":[null]}',
+            'Status: 200\n{"channels":"null"}',
+            'Status: 200\ninvalid json',
+        ):
+            with self.subTest(payload=payload):
+                self.assertIsNone(parse(payload))
+        self.assertIsNone(parse('Status: 200\n{"channels":null}', returncode=1))
+
     def test_compose_only_exposes_new_loopback_ports(self):
         tags = {name: f"eal-local-demo/{name}:fixture" for name in (*demo.UPSTREAM, "api", "ui")}
         cfg = demo.compose_config(Path("/stage/isolated-demo"), Path("/stage/source"),

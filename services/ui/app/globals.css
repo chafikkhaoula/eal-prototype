@@ -2586,3 +2586,148 @@ th {
   border: 1px solid #ccd7dfa6;
   border-radius: 0.6rem;
 }
+
+/* Patient workspace */
+.productWorkflow {
+  display: grid;
+  gap: 20px;
+}
+
+.productForm h2,
+.resultPanel h3 {
+  margin-block: 0 6px;
+}
+
+.workspaceFields {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.workspaceFields > p,
+.resultPanel > p,
+.activityHead p {
+  margin-block: 0;
+}
+
+.workspaceFields > button {
+  justify-self: start;
+}
+
+.workspaceFields .fileDropField {
+  padding: 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.workspaceFields textarea {
+  min-height: 72px;
+}
+
+.quietDetails {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+
+.quietDetails summary {
+  cursor: pointer;
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+
+.quietDetails[open] > :nth-child(2) {
+  margin-top: 12px;
+}
+
+.deviceNotice,
+.workflowStatus {
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.deviceNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.deviceNotice p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.resultPanel {
+  display: grid;
+  gap: 10px;
+  align-items: start;
+  justify-items: start;
+}
+
+.resultPanel.confirmed {
+  border-color: #b1d7ce;
+}
+
+.resultPanel.denied {
+  border-color: #e6c0b7;
+}
+
+.activityQuery,
+.activityHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.activityQuery label {
+  flex: 1 1 230px;
+  max-width: 420px;
+}
+
+.activityHead {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.activityTable {
+  overflow-x: auto;
+}
+
+.activityTable table {
+  width: 100%;
+  min-width: 580px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.activityTable th,
+.activityTable td {
+  padding: 12px 10px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.activityTable thead {
+  background: var(--surface-soft);
+}
+
+.activityCheck {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+@media (max-width: 600px) {
+  .activityQuery button,
+  .workspaceFields > button {
+    justify-self: stretch;
+    width: 100%;
+  }
+}

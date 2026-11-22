@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiGet, authenticatedFetch } from "../../lib/api";
 import { loadPatientScope, preferredPatient, rememberPatient } from "../../lib/patientScope";
+import { dateLabel, patientLabel } from "../../lib/presentation";
 import type { SessionUser } from "../../lib/session";
-import { SigningKeyControl, SignedOutcome, useSignedAction } from "../../components/SignedAction";
+import { DeviceAccessNotice, SignedOutcome, useDeviceAccess, useSignedAction } from "../../components/SignedAction";
 import { PURPOSES, resourceLabel } from "../../lib/sharingLabels";
 
 type ContentPart = "file" | "bundle";
@@ -17,9 +18,7 @@ type AccessWorkspace = {
 };
 
 function publicationLabel(row: Publication) {
-  const date = new Date(row.publishedAt);
-  const dateLabel = Number.isNaN(date.getTime()) ? "" : " · " + date.toLocaleString();
-  return resourceLabel(row.resourceType) + dateLabel + " · " + row.id.slice(-8);
+  return resourceLabel(row.resourceType) + " · " + dateLabel(row.publishedAt);
 }
 
 export default function AccessPage() {
@@ -34,6 +33,7 @@ export default function AccessPage() {
   const [downloading, setDownloading] = useState(false);
   const [reload, setReload] = useState(0);
   const action = useSignedAction();
+  const device = useDeviceAccess();
 
   useEffect(() => {
     let current = true;
@@ -58,7 +58,7 @@ export default function AccessPage() {
 
   const context = workspace?.patient === patient ? workspace.value : null;
   const selected = context?.publications.find(row => row.id === publicationId);
-  const canRequest = !!context && context.policyStatus !== "missing" && !!selected?.parts.includes(part);
+  const canRequest = device === "ready" && !!context && context.policyStatus !== "missing" && !!selected?.parts.includes(part);
   const isGranted = action.result?.status === "committed" && action.result.decision === "GRANTED";
   const receiptId = typeof action.result?.receiptId === "string" ? action.result.receiptId : null;
   const canDownload = context?.contentDeliveryEnabled && isGranted && receiptId;
@@ -73,8 +73,8 @@ export default function AccessPage() {
     try {
       const response = await authenticatedFetch("/access/receipts/" + encodeURIComponent(receiptId) + "/content");
       if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(typeof payload?.detail === "string" ? payload.detail : "Could not download the approved record.");
+        throw new Error(response.status === 403 ? "This approval is no longer valid. Request access again."
+          : "The approved record is unavailable. Please try again.");
       }
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -88,20 +88,18 @@ export default function AccessPage() {
   }
 
   return <>
-    <section className="heroCard">
+    <DeviceAccessNotice status={device} page="/access" />
+    <section className="card productForm">
       <h2>Request access to a published record</h2>
       <p>Pick the patient, choose the record and say why you need it. EAL checks the sharing rule using your enrolled account.</p>
-    </section>
-    <SigningKeyControl />
-    <section className="card">
-      <form data-testid="access-form" onSubmit={e => {
+      <form className="workspaceFields" data-testid="access-form" onSubmit={e => {
         e.preventDefault();
         if (canRequest) void action.send("/access-request", "ACCESS_EVALUATE", patient, { publishReceiptId: publicationId, targetPart: part, purpose });
       }}>
         <p>Requesting as <strong>{user?.organization ?? "…"}</strong></p>
         <label>Patient<select value={patient} onChange={e => {
           clearView(); setPatient(e.target.value); rememberPatient(e.target.value);
-        }} disabled={action.busy || downloading} required>{user?.patients.map(p => <option key={p}>{p}</option>)}</select></label>
+        }} disabled={action.busy || downloading} required>{user?.patients.map(p => <option key={p} value={p}>{patientLabel(p)}</option>)}</select></label>
         {!context && patient && !loadError && <p role="status">Loading this patient's published records…</p>}
         {context?.policyStatus === "missing" && <div className="infoBanner" role="status">
           <p>No sharing rule has been saved for this patient.</p>
@@ -109,8 +107,8 @@ export default function AccessPage() {
             ? <Link href="/consent" onClick={() => rememberPatient(patient)}>Set the sharing rule</Link>
             : <p>Ask your consent manager to set a sharing rule, then reload this list.</p>}
         </div>}
-        {context?.policyStatus === "revoked" && <p className="infoBanner">The sharing rule was revoked. A new request can be recorded as denied.</p>}
-        {context && context.publications.length === 0 && <p className="infoBanner" role="status">No published records are ready yet. Publish a record for this patient and wait until it is committed.</p>}
+        {context?.policyStatus === "revoked" && <p className="infoBanner">The sharing rule was revoked. New requests will be denied.</p>}
+        {context && context.publications.length === 0 && <p className="infoBanner" role="status">No published records are ready yet. Publish a record for this patient and wait for publication to finish.</p>}
         {loadError && <p role="alert">{loadError}</p>}
         <button type="button" className="secondaryButton" disabled={!patient || action.busy || downloading} onClick={() => {
           clearView(); setReload(n => n + 1);
@@ -122,12 +120,12 @@ export default function AccessPage() {
             setPart(context.publications.find(row => row.id === next)?.parts[0] ?? "bundle");
             action.resetResult(); setDownloadError("");
           }} required disabled={action.busy || downloading}>
-            <option value="">Choose a record</option>{context.publications.map(row => <option key={row.id} value={row.id}>{publicationLabel(row)}</option>)}
+            <option value="">Choose a record</option>{context.publications.map((row, index) => <option key={row.id} value={row.id}>{publicationLabel(row)} · Record {index + 1}</option>)}
           </select></label>
           {selected && selected.parts.length > 1 && <label>Content to request<select value={part} onChange={e => {
             setPart(e.target.value as ContentPart); action.resetResult(); setDownloadError("");
           }} disabled={action.busy || downloading}>
-            {selected.parts.map(p => <option key={p} value={p}>{p === "file" ? "Original file" : "Structured FHIR data"}</option>)}
+            {selected.parts.map(p => <option key={p} value={p}>{p === "file" ? "Original document" : "Clinical record data"}</option>)}
           </select></label>}
           <label>Why do you need access?<select value={purpose} onChange={e => {
             setPurpose(e.target.value); action.resetResult(); setDownloadError("");
@@ -143,7 +141,7 @@ export default function AccessPage() {
     <SignedOutcome action={action}>
       {canDownload
         ? <button type="button" className="primaryButton" disabled={downloading} onClick={download}>{downloading ? "Checking and downloading…" : "Download approved record"}</button>
-        : isGranted && <p className="muted">The decision is recorded. File delivery is not enabled in this deployment.</p>}
+        : isGranted && <p className="muted">Downloads are unavailable in this workspace.</p>}
       {downloadError && <p role="alert">{downloadError}</p>}
     </SignedOutcome>
   </>;

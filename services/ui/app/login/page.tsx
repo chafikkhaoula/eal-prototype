@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiPostPublic } from "../../lib/api";
 import { clearSigningKey, rememberedSigningPackage, takeActivationPackage, unlockSigningKey } from "../../lib/signing";
 import { getDefaultPath, saveStoredSession, type SessionUser } from "../../lib/session";
+import { returnWorkspace } from "../../lib/presentation";
 export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState(""), [password, setPassword] = useState("");
@@ -31,15 +32,16 @@ export default function LoginPage() {
         }
       }
       saveStoredSession(session);
-      router.replace(getDefaultPath(session));
+      const resume = returnWorkspace(new URLSearchParams(window.location.search).get("resume"));
+      router.replace(resume && session.user.allowedPages.includes(resume) ? resume : getDefaultPath(session));
     }
     catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in."); }
     finally { setPassword(""); setKeyPassword(""); setBusy(false); }
   }
   return <section className="loginGrid" data-testid="login-page"><div className="loginIntro">
-    <span className="loginEyebrow">E-Health Accountability Layer</span><h1>Explainable decisions. Verifiable evidence.</h1>
-    <p>Publish clinical resources, manage sharing policies and review the evidence behind access decisions.</p></div>
-    <div className="loginPanel"><h2>{activation ? "Activate this device" : "Sign in to EAL"}</h2><p>Use the account issued by your operator.</p>
+    <span className="loginEyebrow">Clinical records workspace</span><h1>Patient records, shared with the right people.</h1>
+    <p>Publish records, manage patient sharing preferences and follow access activity from your team's workspace.</p></div>
+    <div className="loginPanel"><h2>{activation ? "Set up this device" : "Sign in to EAL"}</h2><p>Use your organization's EAL account.</p>
       <form className="loginForm" data-testid="login-form" onSubmit={submit}>
         <label>Username<input data-testid="login-username" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required /></label>
         <label>Password<input data-testid="login-password" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>
@@ -49,6 +51,6 @@ export default function LoginPage() {
             <label>Original signing key password<input type="password" autoComplete="off" value={keyPassword} onChange={e => setKeyPassword(e.target.value)} /></label>
           </details>
         </>}
-        {error && <p role="alert">{error}</p>}<button data-testid="login-submit" className="primaryButton" disabled={busy}>{busy ? "Signing in…" : activation ? "Sign in and activate" : "Sign in"}</button>
+        {error && <p role="alert">{error}</p>}<button data-testid="login-submit" className="primaryButton" disabled={busy}>{busy ? "Signing in…" : activation ? "Continue to workspace" : "Sign in"}</button>
       </form></div></section>;
 }

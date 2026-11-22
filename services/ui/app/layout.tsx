@@ -3,10 +3,10 @@ import AuthShell from "../components/AuthShell";
 
 export const metadata = {
   title: {
-    default: "EAL Platform",
-    template: "%s | EAL Platform",
+    default: "EAL Clinical Workspace",
+    template: "%s | EAL Clinical Workspace",
   },
-  description: "Privacy-aware clinical data exchange with ledger-backed accountability evidence.",
+  description: "Publish patient records, manage sharing and review access activity with EAL.",
 };
 
 export const viewport = {

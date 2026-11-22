@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { apiGet, apiPost, apiPostForm } from "../../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, AuthenticationError, apiGet, apiPost, apiPostForm } from "../../lib/api";
 import { loadPatientScope, preferredPatient, rememberPatient } from "../../lib/patientScope";
-import { getStoredSession } from "../../lib/session";
-import { FormSection } from "../../components/WorkspaceForm";
-
-type PublishResult = Record<string, unknown>;
+import { getStoredSession, type SessionUser } from "../../lib/session";
+import { patientLabel } from "../../lib/presentation";
+import { PURPOSES } from "../../lib/sharingLabels";
 
 const clinicalPresets = [
   {
@@ -79,7 +78,6 @@ const clinicalPresets = [
 ];
 
 const genderOptions = ["female", "male", "other", "unknown"];
-const purposeOptions = ["treatment", "emergency", "care-coordination", "follow-up", "second-opinion"];
 
 const documentTypePresets = [
   { code: "34108-1", system: "http://loinc.org", display: "Outpatient Note" },
@@ -89,751 +87,210 @@ const documentTypePresets = [
 ];
 
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-const ALLOWED_DOCUMENT_EXTENSIONS = new Set(["pdf", "jpg", "jpeg", "png"]);
 
-function getFileExtension(filename: string) {
-  const normalized = filename.replaceAll("\\", "/");
-  const basename = normalized.split("/").pop() ?? "";
-  return basename.includes(".") ? basename.split(".").pop()?.toLowerCase() ?? "" : "";
+function nowInBrowser() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-function prettyJson(data: unknown) {
-  return JSON.stringify(data, null, 2);
-}
-
-function getErrorMessage(err: unknown) {
-  if (err instanceof Error) {
-    try {
-      const parsed = JSON.parse(err.message);
-      if (typeof parsed?.detail === "string") return parsed.detail;
-      if (typeof parsed?.message === "string") return parsed.message;
-      if (typeof parsed?.raw === "string") return parsed.raw;
-      return err.message;
-    } catch {
-      return err.message;
-    }
-  }
-  return "Unknown error";
-}
-
-function renderFormErrors(formErrors: Record<string, string>) {
-  const items = Object.entries(formErrors);
-  if (items.length === 0) return null;
-
-  return (
-    <section className="card errorCard">
-      <div className="error">
-        <strong>Please correct the form:</strong>
-        <ul style={{ margin: "8px 0 0 18px" }}>
-          {items.map(([field, message]) => (
-            <li key={field}>{message}</li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-function SummaryRow({
-  label,
-  value
-}: {
-  label: string;
-  value: string | number | boolean | null | undefined;
-}) {
-  return (
-    <div className="summaryItem">
-      <span className="summaryLabel">{label}</span>
-      <strong className="summaryValue">
-        {value === undefined || value === null || value === "" ? "-" : String(value)}
-      </strong>
-    </div>
-  );
-}
+type RecordResult = { status?: string; queuedReceipt?: { id: string } };
 
 export default function PublishPage() {
-  const [tab, setTab] = useState<"observation" | "document">("observation");
-
-  const [obsPatientPseudoId, setObsPatientPseudoId] = useState("");
-  const [obsPatientGender, setObsPatientGender] = useState("female");
-  const [obsPatientBirthDate, setObsPatientBirthDate] = useState("1999-05-10");
-  const [obsOrganizationId, setObsOrganizationId] = useState("");
-  const [obsPurpose, setObsPurpose] = useState("treatment");
-  const [obsCode, setObsCode] = useState("59408-5");
-  const [obsSystem, setObsSystem] = useState("http://loinc.org");
-  const [obsDisplay, setObsDisplay] = useState("Oxygen saturation in Arterial blood by Pulse oximetry");
-  const [obsDateTime, setObsDateTime] = useState("2026-03-10T10:00:00Z");
-  const [obsValue, setObsValue] = useState("98");
-  const [obsUnit, setObsUnit] = useState("%");
-  const [obsUnitCode, setObsUnitCode] = useState("%");
-  const [obsMin, setObsMin] = useState(0);
-  const [obsMax, setObsMax] = useState(100);
-  const [obsSubmitToFhir, setObsSubmitToFhir] = useState("false");
-  const [obsEvidenceMode, setObsEvidenceMode] = useState<"sync" | "async">("sync");
-
-  const [docPatientPseudoId, setDocPatientPseudoId] = useState("");
-  const [docPatientGender, setDocPatientGender] = useState("female");
-  const [docPatientBirthDate, setDocPatientBirthDate] = useState("1999-05-10");
-  const [docOrganizationId, setDocOrganizationId] = useState("");
-  const [docPurpose, setDocPurpose] = useState("treatment");
-  const [docTypeCode, setDocTypeCode] = useState("34108-1");
-  const [docTypeSystem, setDocTypeSystem] = useState("http://loinc.org");
-  const [docTypeDisplay, setDocTypeDisplay] = useState("Outpatient Note");
-  const [docDate, setDocDate] = useState("2026-03-10T10:05:00Z");
-  const [docDescription, setDocDescription] = useState("UI document upload");
-  const [docSubmitToFhir, setDocSubmitToFhir] = useState("false");
-  const [docFile, setDocFile] = useState<File | null>(null);
-
+  const [kind, setKind] = useState<"observation" | "document">("observation");
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [patients, setPatients] = useState<string[]>([]);
-  const [generating, setGenerating] = useState(false);
-  const [generationNotice, setGenerationNotice] = useState("");
-  const generationInProgress = useRef(false);
-  const generationRequest = useRef<{ token: string; id: string } | null>(null);
-  useEffect(() => {
-    let active = true;
-    void loadPatientScope().then(user => {
-      if (!active || !user) return;
-      const patient = preferredPatient(user.patients);
-      setPatients(current => [...new Set([...user.patients, ...current])]);
-      setObsOrganizationId(current => current || user.organization);
-      setDocOrganizationId(current => current || user.organization);
-      setObsPatientPseudoId(current => current || patient);
-      setDocPatientPseudoId(current => current || patient);
-    });
-    return () => { active = false; };
-  }, []);
-  const [queueStatus, setQueueStatus] = useState<Record<string, unknown> | null>(null);
-  const [resultData, setResultData] = useState<PublishResult | null>(null);
-  const [resultPatient, setResultPatient] = useState("");
-  const [error, setError] = useState("");
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
+  const [patient, setPatient] = useState("");
+  const [measurement, setMeasurement] = useState(clinicalPresets[0].code);
+  const [value, setValue] = useState(""), [when, setWhen] = useState("");
+  const [documentType, setDocumentType] = useState(documentTypePresets[0].code);
+  const [description, setDescription] = useState("");
+  const [purpose, setPurpose] = useState("treatment");
+  const [gender, setGender] = useState("unknown"), [birthDate, setBirthDate] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [sendCopy, setSendCopy] = useState(false), [delivery, setDelivery] = useState("sync");
+  const [busy, setBusy] = useState(false), [adding, setAdding] = useState(false);
+  const [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const [result, setResult] = useState<{ patient: string; label: string; data: RecordResult } | null>(null);
+  const pendingAdd = useRef<{ token: string; requestId: string } | null>(null);
 
-  useEffect(() => setQueueStatus(null), [resultData]);
-  const queuedId = (resultData?.queuedReceipt as { id?: string } | undefined)?.id;
-  async function checkQueuedReceipt() {
-    if (!queuedId) return; setBusy(true); setError("");
+  useEffect(() => {
+    let current = true;
+    setWhen(nowInBrowser());
+    void loadPatientScope().then(info => {
+      if (!current || !info) return;
+      setUser(info);
+      setPatients(info.patients);
+      setPatient(preferredPatient(info.patients));
+    });
+    return () => { current = false; };
+  }, []);
+
+  const preset = clinicalPresets.find(item => item.code === measurement) ?? clinicalPresets[0];
+  const doc = documentTypePresets.find(item => item.code === documentType) ?? documentTypePresets[0];
+
+  async function addPatient() {
+    const session = getStoredSession();
+    if (!session || busy || adding) return;
+    setAdding(true); setError(""); setNotice(""); setResult(null);
     try {
-      const state = await apiGet<Record<string, unknown>>("/queue/receipts/" + encodeURIComponent(queuedId)); setQueueStatus(state);
-      if (state.status === "committed") setResultData(old => old ? { ...old, status: "committed" } : old);
-    } catch { setError("Receipt status unavailable. Keep this reference and check again."); }
+      if (pendingAdd.current?.token !== session.token) {
+        pendingAdd.current = { token: session.token, requestId: crypto.randomUUID() };
+      }
+      const created = await apiPost<{ patientPseudoId: string }>("/demo-patients/generate", {
+        requestId: pendingAdd.current.requestId,
+      });
+      if (getStoredSession()?.token !== session.token) return;
+      setPatients(items => [...new Set([...items, created.patientPseudoId])]);
+      setPatient(created.patientPseudoId);
+      rememberPatient(created.patientPseudoId);
+      setNotice("Patient added. You can now attach a record.");
+      pendingAdd.current = null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setError("All prepared patient slots are in use. Select an existing patient.");
+      else setError("Could not add a patient. Please try again.");
+    } finally { setAdding(false); }
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !patients.includes(patient) || busy || adding) return;
+    setError(""); setNotice(""); setResult(null);
+    const time = new Date(when);
+    if (Number.isNaN(time.getTime())) { setError("Choose a valid record date and time."); return; }
+    if (kind === "document" && (!file || !/\.(pdf|jpe?g|png)$/i.test(file.name) || file.size > MAX_DOCUMENT_BYTES)) {
+      setError("Choose a PDF, JPEG or PNG document up to 10 MB."); return;
+    }
+    const numeric = Number(value);
+    if (kind === "observation" && (!value.trim() || !Number.isFinite(numeric) || numeric < preset.min || numeric > preset.max)) {
+      setError("Enter a measurement within the displayed range."); return;
+    }
+    setBusy(true);
+    try {
+      const subject = { patientPseudoId: patient, patientGender: gender, patientBirthDate: birthDate,
+                        organizationId: user.organization, purpose };
+      let data: RecordResult;
+      let label: string;
+      if (kind === "observation") {
+        data = await apiPost<RecordResult>(delivery === "async" ? "/publish-event-async" : "/publish-event", {
+          ...subject, observationCode: preset.code, observationSystem: preset.system, observationDisplay: preset.display,
+          effectiveDateTime: time.toISOString(), valueQuantity: { value: numeric, code: preset.unitCode, unit: preset.unit },
+          submitToFhir: sendCopy,
+        });
+        label = preset.label;
+      } else {
+        const form = new FormData();
+        Object.entries({
+          ...subject, documentTypeCode: doc.code, documentTypeSystem: doc.system, documentTypeDisplay: doc.display,
+          documentDate: time.toISOString(), description, submitToFhir: String(sendCopy),
+        }).forEach(([key, field]) => form.append(key, field));
+        form.append("file", file!);
+        data = await apiPostForm<RecordResult>("/publish-document", form);
+        label = doc.display;
+      }
+      rememberPatient(patient);
+      setResult({ patient, label, data });
+    } catch (e) {
+      if (e instanceof AuthenticationError) setError("Your session has ended. Sign in to continue.");
+      else if (e instanceof ApiError && e.status === 403) setError("Your account cannot publish records for this patient.");
+      else if (e instanceof ApiError && [400, 415, 422].includes(e.status)) setError("Check the record's date, value or file and try again.");
+      else setError("The publication could not be confirmed. Check the patient's activity before sending it again.");
+    } finally { setBusy(false); }
+  }
+
+  async function checkPublicationStatus() {
+    const id = result?.data.queuedReceipt?.id;
+    if (!id || busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await apiGet<{ status?: string }>("/queue/receipts/" + encodeURIComponent(id));
+      if (response.status === "committed") setResult(current => current
+        ? { ...current, data: { ...current.data, status: "committed" } } : null);
+      else setNotice("This record is still being processed.");
+    } catch { setError("The status isn't available yet. Try again shortly."); }
     finally { setBusy(false); }
   }
-  const activePatientId = useMemo(() => {
-    return tab === "observation" ? obsPatientPseudoId : docPatientPseudoId;
-  }, [tab, obsPatientPseudoId, docPatientPseudoId]);
 
-  const activeObservationPreset = useMemo(() => {
-    return clinicalPresets.find((item) => item.code === obsCode) ?? clinicalPresets[0];
-  }, [obsCode]);
+  return <>
+    <section className="card productForm">
+      <h2>Add a patient record</h2>
+      <p className="muted">Record a measurement or add an existing clinical document.</p>
+      <div className="tabRow" aria-label="Record type">
+        <button type="button" data-testid="publish-tab-observation" className={kind === "observation" ? "tabButton activeTab" : "tabButton"}
+          aria-pressed={kind === "observation"} disabled={busy || adding} onClick={() => { setKind("observation"); setError(""); }}>Measurement</button>
+        <button type="button" data-testid="publish-tab-document" className={kind === "document" ? "tabButton activeTab" : "tabButton"}
+          aria-pressed={kind === "document"} disabled={busy || adding} onClick={() => { setKind("document"); setError(""); }}>Document</button>
+      </div>
+      <form className="formWorkspace workspaceFields" onSubmit={submit}
+        data-testid={kind === "observation" ? "publish-observation-form" : "publish-document-form"}>
+        <div className="patientIdRow">
+          <label>Patient
+            <select required value={patient} disabled={busy || adding || !patients.length}
+              onChange={event => { setPatient(event.target.value); rememberPatient(event.target.value); }}
+              data-testid={kind === "observation" ? "publish-observation-patient" : "publish-document-patient"}>
+              <option value="">Choose a patient</option>
+              {patients.map(id => <option key={id} value={id}>{patientLabel(id)}</option>)}
+            </select>
+          </label>
+          <button type="button" className="secondaryButton" disabled={!user || busy || adding} onClick={addPatient}>
+            {adding ? "Adding…" : "New patient ID"}
+          </button>
+        </div>
+        {notice && <p role="status">{notice}</p>}
 
-  const activeDocumentPreset = useMemo(() => {
-    return documentTypePresets.find((item) => item.code === docTypeCode) ?? documentTypePresets[0];
-  }, [docTypeCode]);
+        {kind === "observation" ? <div className="grid two">
+          <label>Measurement<select value={measurement} onChange={event => { setMeasurement(event.target.value); setValue(""); }} required>
+            {clinicalPresets.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+          </select></label>
+          <label>Measured value ({preset.unit})<input type="number" min={preset.min} max={preset.max} step="any"
+            value={value} onChange={event => setValue(event.target.value)} placeholder={"e.g. " + preset.value} required /></label>
+        </div> : <>
+          <label>Document type<select value={documentType} onChange={event => setDocumentType(event.target.value)} required>
+            {documentTypePresets.map(item => <option key={item.code} value={item.code}>{item.display}</option>)}
+          </select></label>
+          <label className="fileDropField">Clinical document
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" data-testid="publish-document-file"
+              onChange={event => setFile(event.target.files?.[0] ?? null)} required />
+            <small>PDF, JPEG or PNG · Up to 10 MB</small>
+          </label>
+          <label>Note (optional)<textarea rows={2} value={description} onChange={event => setDescription(event.target.value)} /></label>
+        </>}
 
-  const primaryBundleCid = useMemo(() => {
-    if (!resultData) {
-      return "";
-    }
-    const value = resultData.bundleCID;
-    return typeof value === "string" ? value : "";
-  }, [resultData]);
+        <div className="grid two">
+          <label>Record date and time<input type="datetime-local" value={when} required onChange={event => setWhen(event.target.value)} /></label>
+          <label>Purpose<select value={purpose} onChange={event => setPurpose(event.target.value)} required>
+            {PURPOSES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+        </div>
 
-  const primaryFileCid = useMemo(() => {
-    if (!resultData) {
-      return "";
-    }
-    const value = resultData.fileCID;
-    return typeof value === "string" ? value : "";
-  }, [resultData]);
-
-  function applyClinicalPreset(label: string) {
-    const preset = clinicalPresets.find((item) => item.label === label);
-    if (!preset) {
-      return;
-    }
-
-    setObsCode(preset.code);
-    setObsSystem(preset.system);
-    setObsDisplay(preset.display);
-    setObsUnit(preset.unit);
-    setObsUnitCode(preset.unitCode);
-    setObsValue(preset.value);
-    setObsMin(preset.min);
-    setObsMax(preset.max);
-  }
-
-  function applyDocumentType(code: string) {
-    const preset = documentTypePresets.find((item) => item.code === code);
-    if (!preset) {
-      return;
-    }
-
-    setDocTypeCode(preset.code);
-    setDocTypeSystem(preset.system);
-    setDocTypeDisplay(preset.display);
-  }
-
-  async function generatePatientId() {
-    if (busy || generationInProgress.current) return;
-    generationInProgress.current = true;
-    setGenerating(true);
-    setBusy(true);
-    setGenerationNotice("");
-    setError("");
-    setFormErrors({});
-    setResultData(null);
-    try {
-      const session = getStoredSession();
-      if (!session) throw new Error("Sign in to generate a patient ID.");
-      if (generationRequest.current?.token !== session.token) {
-        generationRequest.current = { token: session.token, id: crypto.randomUUID() };
-      }
-      const { patientPseudoId, organizationId } = await apiPost<{ patientPseudoId: string; organizationId: string }>(
-        "/demo-patients/generate", { requestId: generationRequest.current.id },
-      );
-      if (getStoredSession()?.token !== session.token) return;
-      setObsPatientPseudoId(patientPseudoId);
-      setDocPatientPseudoId(patientPseudoId);
-      setObsOrganizationId(organizationId);
-      setDocOrganizationId(organizationId);
-      setPatients(current => [...new Set([...current, patientPseudoId])]);
-      rememberPatient(patientPseudoId);
-      setGenerationNotice("New synthetic patient ready. You can publish for this patient now.");
-      generationRequest.current = null;
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      generationInProgress.current = false;
-      setGenerating(false);
-      setBusy(false);
-    }
-  }
-
-  async function handleObservationSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || generationInProgress.current) return;
-    const nextErrors: Record<string, string> = {};
-
-    if (!obsPatientPseudoId.trim()) nextErrors.obsPatientPseudoId = "Patient pseudonym is required.";
-    if (!obsOrganizationId.trim()) nextErrors.obsOrganizationId = "Organization is required.";
-    if (!obsPurpose.trim()) nextErrors.obsPurpose = "Purpose is required.";
-    if (!obsCode.trim()) nextErrors.obsCode = "Clinical code is required.";
-    if (!obsSystem.trim()) nextErrors.obsSystem = "Coding system is required.";
-    if (!obsDisplay.trim()) nextErrors.obsDisplay = "Clinical display is required.";
-    if (!obsDateTime.trim()) nextErrors.obsDateTime = "Effective date-time is required.";
-    if (!obsValue.trim()) nextErrors.obsValue = "Numeric value is required.";
-    if (obsValue.trim() && !Number.isFinite(Number(obsValue))) nextErrors.obsValue = "Numeric value must be a valid number.";
-
-    if (Object.keys(nextErrors).length > 0) {
-      setFormErrors(nextErrors);
-      setError("Please correct the form errors.");
-      setResultData(null);
-      return;
-    }
-
-    setBusy(true);
-    setError("");
-    setFormErrors({});
-    setResultData(null);
-
-    try {
-      const payload = {
-        patientPseudoId: obsPatientPseudoId,
-        patientGender: obsPatientGender,
-        patientBirthDate: obsPatientBirthDate,
-        organizationId: obsOrganizationId,
-        purpose: obsPurpose,
-        observationCode: obsCode,
-        observationSystem: obsSystem,
-        observationDisplay: obsDisplay,
-        effectiveDateTime: obsDateTime,
-        valueQuantity: {
-          value: Number(obsValue),
-          unit: obsUnit,
-          code: obsUnitCode
-        },
-        submitToFhir: obsSubmitToFhir === "true"
-      };
-
-      const path = obsEvidenceMode === "async" ? "/publish-event-async" : "/publish-event";
-      const data = await apiPost(path, payload);
-      setResultPatient(payload.patientPseudoId);
-      setResultData(data as PublishResult);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDocumentSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || generationInProgress.current) return;
-    const nextErrors: Record<string, string> = {};
-
-    if (!docPatientPseudoId.trim()) nextErrors.docPatientPseudoId = "Patient pseudonym is required.";
-    if (!docOrganizationId.trim()) nextErrors.docOrganizationId = "Organization is required.";
-    if (!docPurpose.trim()) nextErrors.docPurpose = "Purpose is required.";
-    if (!docTypeCode.trim()) nextErrors.docTypeCode = "Document type code is required.";
-    if (!docTypeSystem.trim()) nextErrors.docTypeSystem = "Document type system is required.";
-    if (!docTypeDisplay.trim()) nextErrors.docTypeDisplay = "Document type display is required.";
-    if (!docDate.trim()) nextErrors.docDate = "Document date is required.";
-    if (!docFile) nextErrors.docFile = "Please choose a file before publishing.";
-    if (docFile && !ALLOWED_DOCUMENT_EXTENSIONS.has(getFileExtension(docFile.name))) {
-      nextErrors.docFile = "Allowed file formats: PDF, JPEG, and PNG.";
-    }
-    if (docFile && docFile.size > MAX_DOCUMENT_BYTES) {
-      nextErrors.docFile = "The selected file exceeds the 10 MB limit.";
-    }
-
-    if (Object.keys(nextErrors).length > 0) {
-      setFormErrors(nextErrors);
-      setError("Please correct the form errors.");
-      setResultData(null);
-      return;
-    }
-
-    setBusy(true);
-    setError("");
-    setFormErrors({});
-    setResultData(null);
-
-    try {
-      const formData = new FormData();
-      formData.append("patientPseudoId", docPatientPseudoId);
-      formData.append("patientGender", docPatientGender);
-      formData.append("patientBirthDate", docPatientBirthDate);
-      formData.append("organizationId", docOrganizationId);
-      formData.append("purpose", docPurpose);
-      formData.append("documentTypeCode", docTypeCode);
-      formData.append("documentTypeSystem", docTypeSystem);
-      formData.append("documentTypeDisplay", docTypeDisplay);
-      formData.append("documentDate", docDate);
-      formData.append("description", docDescription);
-      formData.append("submitToFhir", docSubmitToFhir);
-      formData.append("file", docFile as File);
-
-      const data = await apiPostForm("/publish-document", formData);
-      setResultPatient(docPatientPseudoId);
-      setResultData(data as PublishResult);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <datalist id="publish-patient-scope">
-        {patients.map(patient => <option key={patient} value={patient} />)}
-      </datalist>
-      <section className="heroCard">
-        <div className="heroContent">
-          <div>
-            <span className="heroBadge">EAL Publish Workspace</span>
-            <h2>Publish clinical data without writing FHIR JSON</h2>
-            <p className="muted">
-              Use form inputs only. The gateway builds the transaction Bundle, validates it, stores it in IPFS, and writes accountability evidence.
-            </p>
+        <details className="quietDetails"><summary>Optional patient and delivery details</summary>
+          <div className="grid two">
+            <label>Gender<select value={gender} onChange={event => setGender(event.target.value)}>
+              {genderOptions.map(item => <option key={item} value={item}>{item}</option>)}
+            </select></label>
+            <label>Birth date<input type="date" value={birthDate} onChange={event => setBirthDate(event.target.value)} /></label>
+            <label className="activationCheck"><input type="checkbox" checked={sendCopy} onChange={event => setSendCopy(event.target.checked)} /> Send a copy to the clinical system</label>
+            {kind === "observation" && <label>Publication timing<select data-testid="publish-observation-mode" value={delivery} onChange={event => setDelivery(event.target.value)}>
+              <option value="sync">Wait until published</option><option value="async">Process in background</option>
+            </select></label>}
           </div>
-        </div>
-      </section>
+        </details>
 
-      <section className="card workspaceModeCard">
-        <div>
-          <span className="sectionEyebrow">Publication type</span>
-          <h3>Choose the clinical payload</h3>
-          <p className="muted">Both paths produce verifiable accountability evidence.</p>
-        </div>
-        <div className="tabRow" aria-label="Publication type">
-          <button
-            type="button"
-            data-testid="publish-tab-observation"
-            className={tab === "observation" ? "tabButton activeTab" : "tabButton"}
-            onClick={() => setTab("observation")}
-            disabled={busy}
-            aria-pressed={tab === "observation"}
-          >
-            Clinical measurement
-          </button>
+        {error && <p className="error" role="alert" data-testid="publish-error">{error}</p>}
+        <button className="primaryButton" type="submit" data-testid={kind === "observation" ? "publish-observation-submit" : "publish-document-submit"}
+          disabled={!user || !patient || busy || adding}>{busy ? "Publishing…" : kind === "observation" ? "Publish measurement" : "Publish document"}</button>
+      </form>
+    </section>
 
-          <button
-            type="button"
-            data-testid="publish-tab-document"
-            className={tab === "document" ? "tabButton activeTab" : "tabButton"}
-            onClick={() => setTab("document")}
-            disabled={busy}
-            aria-pressed={tab === "document"}
-          >
-            Document publish
-          </button>
-        </div>
-      </section>
-
-      {tab === "observation" ? (
-        <section className="card formWorkspace">
-          <form className="formWorkspace" onSubmit={handleObservationSubmit} data-testid="publish-observation-form">
-            <FormSection
-              title="Patient context"
-              description="Identify the patient and the organization responsible for this publication."
-            >
-              <div className="patientIdRow">
-                <label>
-                  Patient pseudonym
-                  <input
-                    data-testid="publish-observation-patient"
-                    list="publish-patient-scope"
-                    value={obsPatientPseudoId}
-                    onChange={(event) => setObsPatientPseudoId(event.target.value)}
-                    required
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="chipButton"
-                  onClick={() => void generatePatientId()}
-                  disabled={busy}
-                >
-                  {generating ? "Generating…" : "Generate ID"}
-                </button>
-              </div>
-
-              <div className="grid two">
-                <label>
-                  Gender
-                  <select value={obsPatientGender} onChange={(event) => setObsPatientGender(event.target.value)}>
-                    {genderOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Birth date
-                  <input type="date" value={obsPatientBirthDate} onChange={(event) => setObsPatientBirthDate(event.target.value)} />
-                </label>
-                <label>
-                  Organization
-                  <input value={obsOrganizationId} readOnly required />
-                </label>
-                <label>
-                  Purpose
-                  <select value={obsPurpose} onChange={(event) => setObsPurpose(event.target.value)} required>
-                    {purposeOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </FormSection>
-
-            <FormSection
-              title="Clinical measurement"
-              description="Select a standard observation, then review its coded value and clinical range."
-            >
-              <div className="presetRow" aria-label="Clinical presets">
-                {clinicalPresets.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={obsCode === preset.code ? "chipButton selectedChip" : "chipButton"}
-                    onClick={() => applyClinicalPreset(preset.label)}
-                    disabled={busy}
-                    aria-pressed={obsCode === preset.code}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid two">
-                <label>
-                  Clinical code
-                  <select
-                    value={obsCode}
-                    onChange={(event) => {
-                      const selectedCode = event.target.value;
-                      setObsCode(selectedCode);
-                      applyClinicalPreset(clinicalPresets.find((item) => item.code === selectedCode)?.label ?? "");
-                    }}
-                    required
-                  >
-                    {clinicalPresets.map((preset) => (
-                      <option key={preset.code} value={preset.code}>{preset.code} — {preset.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Coding system
-                  <select value={obsSystem} onChange={(event) => setObsSystem(event.target.value)} required>
-                    <option value={activeObservationPreset.system}>{activeObservationPreset.system}</option>
-                  </select>
-                </label>
-              </div>
-
-              <label>
-                Clinical display
-                <input value={obsDisplay} readOnly required />
-              </label>
-
-              <div className="grid three">
-                <label>
-                  Effective date-time
-                  <input value={obsDateTime} onChange={(event) => setObsDateTime(event.target.value)} required />
-                </label>
-                <label>
-                  Numeric value
-                  <input
-                    type="number"
-                    min={obsMin}
-                    max={obsMax}
-                    step="any"
-                    value={obsValue}
-                    onChange={(event) => setObsValue(event.target.value)}
-                    required
-                  />
-                  <small className="muted">Allowed range: {obsMin} to {obsMax}</small>
-                </label>
-                <label>
-                  Unit
-                  <input value={`${obsUnit} (${obsUnitCode})`} readOnly required />
-                </label>
-              </div>
-
-              <div className="infoBanner">
-                <strong>Designed for single-value observations:</strong> oxygen saturation, respiratory rate, temperature, heart rate, weight, and blood glucose.
-              </div>
-            </FormSection>
-
-            <FormSection
-              title="Delivery and evidence"
-              description="Choose the downstream FHIR action and how the ledger receipt is returned."
-            >
-              <div className="grid two">
-                <label>
-                  Submit to FHIR
-                  <select data-testid="publish-observation-fhir" value={obsSubmitToFhir} onChange={(event) => setObsSubmitToFhir(event.target.value)}>
-                    <option value="false">false</option>
-                    <option value="true">true</option>
-                  </select>
-                </label>
-                <label>
-                  Evidence mode
-                  <select
-                    data-testid="publish-observation-mode"
-                    value={obsEvidenceMode}
-                    onChange={(event) => setObsEvidenceMode(event.target.value as "sync" | "async")}
-                  >
-                    <option value="sync">sync</option>
-                    <option value="async">async</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="evidencePath" aria-label="Evidence path">
-                <span>Validate FHIR</span><span>Store in IPFS</span><span>Anchor receipt</span>
-              </div>
-
-              {renderFormErrors(formErrors)}
-
-              <div className="formActionBar">
-                <div>
-                  <strong>Ready to publish</strong>
-                  <small>The response will include the CID and accountability receipt.</small>
-                </div>
-                <button type="submit" className="primaryButton" disabled={busy} data-testid="publish-observation-submit">
-                  {busy ? "Publishing clinical measurement..." : "Publish clinical measurement"}
-                </button>
-              </div>
-            </FormSection>
-          </form>
-        </section>
-      ) : null}
-
-      {tab === "document" ? (
-        <section className="card formWorkspace">
-          <form className="formWorkspace" onSubmit={handleDocumentSubmit} data-testid="publish-document-form">
-            <FormSection
-              title="Patient context"
-              description="Connect the document to a pseudonymous patient and publishing organization."
-            >
-              <div className="patientIdRow">
-                <label>
-                  Patient pseudonym
-                  <input data-testid="publish-document-patient" list="publish-patient-scope" value={docPatientPseudoId} onChange={(event) => setDocPatientPseudoId(event.target.value)} required />
-                </label>
-                <button type="button" className="chipButton" onClick={() => void generatePatientId()} disabled={busy}>
-                  {generating ? "Generating…" : "Generate ID"}
-                </button>
-              </div>
-              <div className="grid two">
-                <label>
-                  Gender
-                  <select value={docPatientGender} onChange={(event) => setDocPatientGender(event.target.value)}>
-                    {genderOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Birth date
-                  <input type="date" value={docPatientBirthDate} onChange={(event) => setDocPatientBirthDate(event.target.value)} />
-                </label>
-                <label>
-                  Organization
-                  <input value={docOrganizationId} readOnly required />
-                </label>
-                <label>
-                  Purpose
-                  <select value={docPurpose} onChange={(event) => setDocPurpose(event.target.value)} required>
-                    {purposeOptions.map((item) => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </FormSection>
-
-            <FormSection
-              title="Document metadata"
-              description="Describe the clinical document using its standard type, date, and context."
-            >
-              <div className="grid two">
-                <label>
-                  Document type
-                  <select value={docTypeCode} onChange={(event) => applyDocumentType(event.target.value)} required>
-                    {documentTypePresets.map((preset) => (
-                      <option key={preset.code} value={preset.code}>{preset.display}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Document type code
-                  <input value={docTypeCode} readOnly required />
-                </label>
-                <label>
-                  Document type system
-                  <select value={docTypeSystem} onChange={(event) => setDocTypeSystem(event.target.value)} required>
-                    <option value={activeDocumentPreset.system}>{activeDocumentPreset.system}</option>
-                  </select>
-                </label>
-                <label>
-                  Document date
-                  <input value={docDate} onChange={(event) => setDocDate(event.target.value)} required />
-                </label>
-              </div>
-              <label>
-                Description
-                <textarea value={docDescription} onChange={(event) => setDocDescription(event.target.value)} rows={4} />
-              </label>
-            </FormSection>
-
-            <FormSection
-              title="File and delivery"
-              description="Attach the source document and choose whether to submit its Bundle to FHIR."
-            >
-              <div className="grid two">
-                <label className="fileDropField">
-                  File upload
-                  <input
-                    type="file"
-                    data-testid="publish-document-file"
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                    onChange={(event) => setDocFile(event.target.files?.[0] ?? null)}
-                    required
-                  />
-                  <small>
-                    {docFile
-                      ? `${docFile.name} · ${(docFile.size / (1024 * 1024)).toFixed(2)} MB`
-                      : "PDF, JPEG, or PNG · Maximum 10 MB"}
-                  </small>
-                </label>
-                <label>
-                  Submit to FHIR
-                  <select data-testid="publish-document-fhir" value={docSubmitToFhir} onChange={(event) => setDocSubmitToFhir(event.target.value)}>
-                    <option value="false">false</option>
-                    <option value="true">true</option>
-                  </select>
-                </label>
-              </div>
-
-              <div className="evidencePath" aria-label="Document evidence path">
-                <span>Upload file</span><span>Store in IPFS</span><span>Publish reference</span>
-              </div>
-
-              <div className="formActionBar">
-                <div>
-                  <strong>Document evidence path</strong>
-                  <small>The file is stored in IPFS before its DocumentReference is published.</small>
-                </div>
-                <button type="submit" className="primaryButton" disabled={busy} data-testid="publish-document-submit">
-                  {busy ? "Publishing document..." : "Publish document"}
-                </button>
-              </div>
-            </FormSection>
-          </form>
-        </section>
-      ) : null}
-
-      {generationNotice && !error && !resultData ? (
-        <p className="card" role="status">{generationNotice}</p>
-      ) : null}
-
-      {error ? (
-        <section className="card errorCard" role="alert" data-testid="publish-error">
-          <div className="error">{error}</div>
-        </section>
-      ) : null}
-
-      {resultData ? (
-        <>
-          <section className="successCard" aria-live="polite" data-testid="publish-result">
-            <div className="successHeader">
-              <div>
-                <span className="heroBadge successBadge">{resultData.status === "committed" ? "Publication committed" : "Receipt pending"}</span>
-                <h3>Result summary</h3>
-              </div>
-            </div>
-
-            <div className="summaryGrid">
-              <SummaryRow label="Patient pseudonym" value={resultPatient} />
-              <SummaryRow label="Validation passed" value={String(resultData.validationPassed ?? "")} />
-              <SummaryRow label="Evidence status" value={String(resultData.status ?? "")} />
-              <SummaryRow label="Submitted to FHIR" value={String(resultData.submittedToFhir ?? "")} />
-              <SummaryRow label="Bundle CID" value={primaryBundleCid} />
-              <SummaryRow label="File CID" value={primaryFileCid} />
-              <SummaryRow
-                label="Mode"
-                value={
-                  typeof resultData.mode === "string"
-                    ? resultData.mode
-                    : tab === "observation"
-                      ? obsEvidenceMode
-                      : "sync"
-                }
-              />
-            </div>
-
-            <div className="actionRow">
-              {resultData.status === "committed" && getStoredSession()?.user.allowedPages.includes("/consent") &&
-                <Link className="actionLink" href="/consent" onClick={() => rememberPatient(resultPatient)}>Set sharing for this patient</Link>}
-              {getStoredSession()?.user.allowedPages.includes("/audit") &&
-                <Link className="actionLink" href="/audit" onClick={() => rememberPatient(resultPatient)}>Open audit page</Link>}
-
-              {queuedId && <div><p>Receipt reference: <code>{queuedId}</code></p>
-                <button type="button" onClick={checkQueuedReceipt} disabled={busy}>Check receipt status</button>
-                <p role="status">{String(queueStatus?.status ?? resultData.status)}. Pending receipts are processed by the operator.</p></div>}
-              <p className="muted">Use a committed publication receipt in Audit to verify its associated content.</p>
-            </div>
-          </section>
-
-          <section className="card">
-            <h3>Raw API response</h3>
-            <pre data-testid="publish-result-json">{prettyJson(resultData)}</pre>
-          </section>
-        </>
-      ) : null}
-    </>
-  );
+    {result && <section className={"card resultPanel " + (result.data.status === "committed" ? "confirmed" : "")} aria-live="polite" data-testid="publish-result">
+      <h3>{result.data.status === "committed" ? "Record published" : "Publication pending"}</h3>
+      <p>{result.label} · {patientLabel(result.patient)}</p>
+      <div className="actionRow">
+        {result.data.status === "committed" ? <>
+          {user?.allowedPages.includes("/consent") && <Link className="actionLink" href="/consent" onClick={() => rememberPatient(result.patient)}>Set sharing for this patient</Link>}
+          {user?.allowedPages.includes("/audit") && <Link className="actionLink" href="/audit" onClick={() => rememberPatient(result.patient)}>View patient activity</Link>}
+        </> : result.data.queuedReceipt && <button className="secondaryButton" type="button" onClick={checkPublicationStatus} disabled={busy}>Check status</button>}
+      </div>
+      {notice && <p role="status">{notice}</p>}
+    </section>}
+  </>;
 }

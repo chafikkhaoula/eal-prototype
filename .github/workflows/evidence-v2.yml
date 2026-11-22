@@ -1,7 +1,7 @@
 name: Evidence v2 checks
 on:
   push:
-    branches: [eal-evidence-binding-v2]
+    branches: [eal-evidence-binding-v2, eal-demo-presentation]
   pull_request:
     branches: [eal-atomic-consent-receipts]
   workflow_dispatch:

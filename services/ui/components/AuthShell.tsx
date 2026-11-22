@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { clearSigningKey } from "../lib/signing";
+import { returnWorkspace } from "../lib/presentation";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -69,10 +70,10 @@ function NavIcon({ name }: { name: IconName }) {
 }
 
 const NAV_ITEMS: Array<{ href: string; label: string; description: string; icon: IconName }> = [
-  { href: "/publish", label: "Publish", description: "Clinical data", icon: "publish" },
-  { href: "/consent", label: "Consent", description: "Sharing policies", icon: "consent" },
-  { href: "/access", label: "Access", description: "Policy decisions", icon: "access" },
-  { href: "/audit", label: "Audit", description: "Evidence timeline", icon: "audit" },
+  { href: "/publish", label: "Publish", description: "Patient records", icon: "publish" },
+  { href: "/consent", label: "Consent", description: "Manage sharing", icon: "consent" },
+  { href: "/access", label: "Access", description: "Request a record", icon: "access" },
+  { href: "/audit", label: "Audit", description: "Activity history", icon: "audit" },
 ];
 
 export default function AuthShell({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -90,7 +91,8 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
       setReady(true);
       return;
     }
-    if (currentSession && pathname === "/login" && new URLSearchParams(window.location.search).get("activate") !== "1") {
+    const loginQuery = new URLSearchParams(window.location.search);
+    if (currentSession && pathname === "/login" && loginQuery.get("activate") !== "1" && !returnWorkspace(loginQuery.get("resume"))) {
       router.replace(getDefaultPath(currentSession));
       setReady(true);
       return;
@@ -135,12 +137,11 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
         <header className="publicHeader">
           <Link className="publicBrand" href="/login" aria-label="EAL Platform login">
             <span className="publicBrandMark"><EALLogo /></span>
-            <span><strong>EAL Platform</strong><small>E-Health Accountability Layer</small></span>
+            <span><strong>EAL</strong><small>Clinical records workspace</small></span>
           </Link>
-          <span className="environmentPill"><span className="statusDot" /> Research prototype</span>
         </header>
         <main id="main-content" className="publicMain">{children}</main>
-        <footer className="publicFooter">Privacy-aware clinical data accountability</footer>
+        <footer className="publicFooter">EAL · Clinical records and sharing</footer>
       </div>
     );
   }
@@ -151,7 +152,7 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
       <aside className="sidebar">
         <Link className="sidebarBrand" href={getDefaultPath(session)} aria-label="EAL Platform home">
           <span className="sidebarLogo"><EALLogo /></span>
-          <span className="sidebarBrandText"><strong>EAL</strong><small>Accountability Layer</small></span>
+          <span className="sidebarBrandText"><strong>EAL</strong><small>Clinical workspace</small></span>
         </Link>
 
         <div className="sidebarSectionLabel">Workspace</div>
@@ -179,9 +180,8 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
       <div className="workspace">
         <header className="topbar">
           <div><span className="topbarEyebrow">EAL workspace</span><h1>{currentItem?.label ?? (pathname === "/unauthorized" ? "Access restricted" : "Platform")}</h1></div>
-          <div className="topbarStatus" aria-label="Platform status">
-            <span className="statusDot" />
-            <span><strong>Accountability layer</strong><small>Ledger-backed evidence</small></span>
+          <div className="topbarStatus" aria-label="Signed-in institution">
+            <span><small>Institution</small><strong>{session.user.organization}</strong></span>
           </div>
         </header>
         <main id="main-content" className="main">{children}</main>

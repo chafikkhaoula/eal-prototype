@@ -1,0 +1,61 @@
+name: Clinical demo checks
+on:
+  push:
+    branches: [eal-demo-presentation]
+permissions:
+  contents: read
+jobs:
+  demo-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r services/api/requirements.txt
+      - run: python -m unittest discover -s services/api/tests -q
+        env:
+          PYTHONPATH: services/api:.
+      - run: python -m unittest scripts.security.tests.test_generate_id_launcher scripts.security.tests.test_presentation_demo -q
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/ui
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: services/ui/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:collector
+      - run: node --test e2e/signing-device.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Rendered signed workflow regressions (stubbed API)
+        run: |
+          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/eal-ui.log 2>&1 &
+          EAL_UI_PID=$!
+          trap 'kill "$EAL_UI_PID" 2>/dev/null || true' EXIT
+          python3 - <<'PY'
+          import time, urllib.request
+          for _ in range(60):
+              try:
+                  urllib.request.urlopen('http://127.0.0.1:3100/login', timeout=1).close()
+                  break
+              except Exception:
+                  time.sleep(.5)
+          else:
+              raise SystemExit('UI readiness timeout')
+          PY
+          npm run test:ui:signed

@@ -117,8 +117,7 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
   function handleLogout() {
     clearSigningKey();
     clearStoredSession();
-    setSession(null);
-    router.replace("/login");
+    window.location.replace("/login");
   }
 
   if (!ready) {

@@ -52,7 +52,13 @@ async function fixture(run, { paired = false } = {}) {
         const id = "signed-" + createHash("sha256").update(actor + "\0" + body.requestId).digest("hex"); submissions.push(body);
         if (body.operation === "CONSENT_UPSERT") { policyVersion++; policy = body.parameters; }
         if (body.operation === "CONSENT_REVOKE") { policyVersion++; policy = { ...policy, enabled: false }; }
-        lastReceipt = { status: "committed", receiptId: id, decision: body.operation === "ACCESS_EVALUATE" ? "GRANTED" : body.operation === "CONSENT_REVOKE" ? "REVOKED" : "CREATED", receipt: { patientPseudoId: "browser-patient", policyVersion: String(policyVersion) } };
+        const allowed = body.parameters.purpose === "treatment";
+        lastReceipt = { status: "committed", receiptId: id,
+          decision: body.operation === "ACCESS_EVALUATE" ? (allowed ? "GRANTED" : "DENIED")
+            : body.operation === "CONSENT_REVOKE" ? "REVOKED" : "CREATED",
+          reason: body.operation === "ACCESS_EVALUATE" ? (allowed ? "Allowed by policy" : "Purpose not allowed") : undefined,
+          receipt: { patientPseudoId: "browser-patient", policyVersion: String(policyVersion) } };
+
         if (loseNext) { loseNext = false; return respond({ detail: { code: "outcome_unknown", receiptId: id } }, 503); }
         return respond(lastReceipt);
       }
@@ -98,6 +104,16 @@ test("request the selected file, reconcile a lost reply and download the approve
   assert.equal((await download).suggestedFilename(), "eal-publication.pdf");
   assert.equal(submissions.length, 1);
   assert.ok(!(await page.locator("main").innerText()).includes("signed-"));
+}));
+
+test("a refused request explains why and does not offer a download", { timeout: 90000 }, () => fixture(async ({ page }) => {
+  await page.getByRole("link", { name: /^Access/ }).click();
+  await page.getByLabel("Published record").selectOption("pub-file");
+  await page.getByLabel("Why do you need access?").selectOption("second-opinion");
+  await page.getByRole("button", { name: "Request access", exact: true }).click();
+  await page.getByRole("heading", { name: "Access denied" }).waitFor();
+  await page.getByText("The sharing rule does not cover the selected purpose.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Download approved record" }).count(), 0);
 }));
 
 test("save and revoke a sharing rule with the correct hidden policy versions", { timeout: 90000 }, () => fixture(async ({ page, submissions }) => {

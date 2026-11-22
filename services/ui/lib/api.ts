@@ -75,6 +75,9 @@ function getErrorMessage(data: unknown, status: number): string {
     if (typeof detail === "string") {
       return detail;
     }
+    if (detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string") {
+      return detail.message;
+    }
 
     return JSON.stringify(detail);
   }

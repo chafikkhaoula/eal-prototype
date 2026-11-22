@@ -3,8 +3,8 @@ from starlette.concurrency import run_in_threadpool
 from cryptography.exceptions import InvalidSignature
 from app.clients.fabric import get_active_consent_policy, read_receipt
 from app.services.demo_patients import is_demo_patient
-from app.services.signed_requests import (SignedEnvelope, SignedServiceUnavailable, SignedConflict,
-                                         SignedOutcomeUnknown, verify_envelope, submit_signed)
+from app.services.signed_requests import (SignedEnvelope, SignedServiceUnavailable, SignedConflict, SignedConsentRequired,
+                                         SignedOutcomeUnknown, load_registry, verify_envelope, submit_signed)
 
 router = APIRouter()
 
@@ -31,6 +31,8 @@ async def execute_signed(envelope, request, operation):
                 **{k:receipt.get(k) for k in ("patientPseudoId","decision","reason","policyVersion","requestOrg","publishReceiptId","targetCID")}}
     except (PermissionError,InvalidSignature) as error:
         raise HTTPException(status_code=403,detail={"code":"invalid_actor_proof","message":"Actor proof was not authorized"}) from error
+    except SignedConsentRequired as error:
+        raise HTTPException(status_code=409,detail={"code":"consent_required","message":str(error),"requestSent":False}) from error
     except SignedConflict as error:
         raise HTTPException(status_code=409,detail={"code":"policy_conflict","receiptId":error.receipt_id,"requestSent":True,"message":str(error)}) from error
     except SignedOutcomeUnknown as error:
@@ -56,9 +58,14 @@ async def active_consent(patient: str, request: Request):
         raise HTTPException(status_code=403,detail="Patient outside enrolled scope")
     try:
         policy = await run_in_threadpool(get_active_consent_policy,patient)
+        actors, _ = await run_in_threadpool(load_registry)
     except Exception as error:
         raise HTTPException(status_code=503,detail="Ledger query unavailable") from error
-    return {"policy":policy,"version":policy["version"] if policy else 0}
+    organizations = sorted({
+        actor["organization"] for actor in actors.values()
+        if actor["enabled"] and actor["role"] in {"Requester", "Admin"} and patient in actor["patients"]
+    })
+    return {"policy":policy,"version":policy["version"] if policy else 0,"requestingOrganizations":organizations}
 
 @router.get("/requests/{receipt_id}")
 async def signed_request_status(receipt_id: str, request: Request):

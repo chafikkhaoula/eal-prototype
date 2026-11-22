@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, apiPostForm } from "../../lib/api";
 import { loadPatientScope, preferredPatient, rememberPatient } from "../../lib/patientScope";
@@ -203,6 +204,7 @@ export default function PublishPage() {
   }, []);
   const [queueStatus, setQueueStatus] = useState<Record<string, unknown> | null>(null);
   const [resultData, setResultData] = useState<PublishResult | null>(null);
+  const [resultPatient, setResultPatient] = useState("");
   const [error, setError] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -356,6 +358,7 @@ export default function PublishPage() {
 
       const path = obsEvidenceMode === "async" ? "/publish-event-async" : "/publish-event";
       const data = await apiPost(path, payload);
+      setResultPatient(payload.patientPseudoId);
       setResultData(data as PublishResult);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -412,6 +415,7 @@ export default function PublishPage() {
       formData.append("file", docFile as File);
 
       const data = await apiPostForm("/publish-document", formData);
+      setResultPatient(docPatientPseudoId);
       setResultData(data as PublishResult);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -793,7 +797,7 @@ export default function PublishPage() {
             </div>
 
             <div className="summaryGrid">
-              <SummaryRow label="Patient pseudonym" value={activePatientId} />
+              <SummaryRow label="Patient pseudonym" value={resultPatient} />
               <SummaryRow label="Validation passed" value={String(resultData.validationPassed ?? "")} />
               <SummaryRow label="Evidence status" value={String(resultData.status ?? "")} />
               <SummaryRow label="Submitted to FHIR" value={String(resultData.submittedToFhir ?? "")} />
@@ -812,9 +816,10 @@ export default function PublishPage() {
             </div>
 
             <div className="actionRow">
-              <a className="actionLink" href="/audit">
-                Open audit page
-              </a>
+              {resultData.status === "committed" && getStoredSession()?.user.allowedPages.includes("/consent") &&
+                <Link className="actionLink" href="/consent" onClick={() => rememberPatient(resultPatient)}>Set sharing for this patient</Link>}
+              {getStoredSession()?.user.allowedPages.includes("/audit") &&
+                <Link className="actionLink" href="/audit" onClick={() => rememberPatient(resultPatient)}>Open audit page</Link>}
 
               {queuedId && <div><p>Receipt reference: <code>{queuedId}</code></p>
                 <button type="button" onClick={checkQueuedReceipt} disabled={busy}>Check receipt status</button>

@@ -2566,3 +2566,23 @@ th {
     transition-duration: 0.01ms !important;
   }
 }
+.activationCheck,
+.sharingOptions > label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.activationCheck input[type="checkbox"],
+.sharingOptions input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 1rem;
+  height: 1rem;
+  min-height: 0;
+}
+
+.sharingOptions {
+  padding: 0.75rem;
+  border: 1px solid #ccd7dfa6;
+  border-radius: 0.6rem;
+}

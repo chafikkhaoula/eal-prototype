@@ -181,6 +181,7 @@ def receipt_matches(stored, envelope, request, actor, expected_id):
     return all(stored.get(k) == v for k,v in expected.items()) and _bound_result(stored,request,actor)
 
 class SignedServiceUnavailable(RuntimeError): pass
+class SignedConsentRequired(RuntimeError): pass
 class SignedOutcomeUnknown(RuntimeError):
     def __init__(self, receipt_id):
         self.receipt_id = receipt_id
@@ -203,7 +204,12 @@ def submit_signed(envelope, request, actor, expected_id):
     try:
         fabric_client.invoke("SubmitSignedRequest", [envelope.body,envelope.signature], wait_for_event=True)
     except Exception as error:
-        if "mvcc_read_conflict" in str(error).lower() or "consent version conflict" in str(error).lower():
+        message = str(error).lower()
+        if (request["operation"] == "ACCESS_EVALUATE"
+            and "endorsement failure" in message
+            and f"consent policy for patient {request['patientPseudoId']} does not exist".lower() in message):
+            raise SignedConsentRequired("A sharing rule must be saved for this patient first") from error
+        if "mvcc_read_conflict" in message or "consent version conflict" in message:
             raise SignedConflict("Policy conflict: inspect the current version before signing a new request",expected_id) from error
         try:
             stored = read_receipt(expected_id)

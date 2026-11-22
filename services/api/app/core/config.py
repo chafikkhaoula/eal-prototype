@@ -38,6 +38,7 @@ class Settings(BaseSettings):
 
     EAL_DEMO_PATIENTS_ENABLED: bool = False
     EAL_DEMO_PATIENTS_DB: str = "/app/data/demo_patients.sqlite3"
+    EAL_CONTROLLED_CONTENT_ENABLED: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

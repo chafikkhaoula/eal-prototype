@@ -1,45 +1,150 @@
 "use client";
+
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { apiGet } from "../../lib/api";
-import { loadPatientScope, preferredPatient } from "../../lib/patientScope";
+import { apiGet, authenticatedFetch } from "../../lib/api";
+import { loadPatientScope, preferredPatient, rememberPatient } from "../../lib/patientScope";
 import type { SessionUser } from "../../lib/session";
 import { SigningKeyControl, SignedOutcome, useSignedAction } from "../../components/SignedAction";
-type Publication = { id: string; resourceType: string; bundleCID?: string; fileCID?: string };
+import { PURPOSES, resourceLabel } from "../../lib/sharingLabels";
+
+type ContentPart = "file" | "bundle";
+type Publication = { id: string; resourceType: string; parts: ContentPart[]; publishedAt: string };
+type AccessWorkspace = {
+  policyStatus: "missing" | "saved" | "revoked";
+  contentDeliveryEnabled: boolean;
+  publications: Publication[];
+};
+
+function publicationLabel(row: Publication) {
+  const date = new Date(row.publishedAt);
+  const dateLabel = Number.isNaN(date.getTime()) ? "" : " · " + date.toLocaleString();
+  return resourceLabel(row.resourceType) + dateLabel + " · " + row.id.slice(-8);
+}
+
 export default function AccessPage() {
-  const [user, setUser] = useState<SessionUser | null>(null), [patient, setPatient] = useState("");
-  const [publications, setPublications] = useState<Publication[]>([]), [publicationId, setPublicationId] = useState("");
-  const [part, setPart] = useState("bundle"), [purpose, setPurpose] = useState("treatment"), [loadError, setLoadError] = useState("");
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [patient, setPatient] = useState("");
+  const [workspace, setWorkspace] = useState<{ patient: string; value: AccessWorkspace } | null>(null);
+  const [publicationId, setPublicationId] = useState("");
+  const [part, setPart] = useState<ContentPart>("bundle");
+  const [purpose, setPurpose] = useState("treatment");
+  const [loadError, setLoadError] = useState("");
+  const [downloadError, setDownloadError] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [reload, setReload] = useState(0);
   const action = useSignedAction();
+
   useEffect(() => {
-    let active = true;
+    let current = true;
     void loadPatientScope().then(u => {
-      if (active) { setUser(u); setPatient(preferredPatient(u?.patients ?? [])); }
+      if (current) { setUser(u); setPatient(preferredPatient(u?.patients ?? [])); }
     });
-    return () => { active = false; };
+    return () => { current = false; };
   }, []);
+
   useEffect(() => {
-    let cancelled = false; setPublications([]); setPublicationId(""); setLoadError("");
-    if (patient) apiGet<{ publications: Publication[] }>("/publications/" + encodeURIComponent(patient))
-      .then(data => { if (!cancelled) { setPublications(data.publications); setPublicationId(data.publications[0]?.id ?? ""); } })
-      .catch(() => { if (!cancelled) setLoadError("Unable to load committed publications."); });
-    return () => { cancelled = true; };
-  }, [patient]);
-  const selected = publications.find(p => p.id === publicationId);
-  useEffect(() => { if (selected) setPart(selected.bundleCID ? "bundle" : "file"); }, [selected]);
-  return <><section className="heroCard"><h2>Evaluate a request for published content</h2>
-    <p>The decision records this account, the selected publication and the applicable consent version.</p></section>
-    <SigningKeyControl /><section className="card"><form data-testid="access-form" onSubmit={e => {
-      e.preventDefault(); void action.send("/access-request", "ACCESS_EVALUATE", patient, { publishReceiptId: publicationId, targetPart: part, purpose });
-    }}>
-      <label>Requesting institution<input value={user?.organization ?? ""} readOnly /></label>
-      <label>Patient<select value={patient} onChange={e => setPatient(e.target.value)} required>{user?.patients.map(p => <option key={p}>{p}</option>)}</select></label>
-      <label>Committed publication<select value={publicationId} onChange={e => setPublicationId(e.target.value)} required>
-        <option value="">Select a publication</option>{publications.map(p => <option key={p.id} value={p.id}>{p.resourceType} — {p.id}</option>)}</select></label>
-      <label>Content part<select value={part} onChange={e => setPart(e.target.value)}>
-        <option value="bundle" disabled={!selected?.bundleCID}>FHIR Bundle</option><option value="file" disabled={!selected?.fileCID}>Original file</option></select></label>
-      <label>Declared purpose<input value={purpose} onChange={e => setPurpose(e.target.value)} required /></label>
-      {loadError && <p role="alert">{loadError}</p>}
-      <button className="primaryButton" type="submit" disabled={action.busy || !!action.pending || !selected || !(part === "file" ? selected.fileCID : selected.bundleCID)}>
-        {action.busy ? "Evaluating…" : "Sign and evaluate request"}</button>
-    </form></section><SignedOutcome action={action} /></>;
+    if (!patient) return;
+    let current = true;
+    apiGet<AccessWorkspace>("/access/workspace/" + encodeURIComponent(patient)).then(value => {
+      if (!current) return;
+      setWorkspace({ patient, value });
+      const first = value.publications.find(row => row.parts.length);
+      setPublicationId(first?.id ?? "");
+      setPart(first?.parts[0] ?? "bundle");
+    }).catch(() => { if (current) setLoadError("Could not load published records. Check the connection and try again."); });
+    return () => { current = false; };
+  }, [patient, reload]);
+
+  const context = workspace?.patient === patient ? workspace.value : null;
+  const selected = context?.publications.find(row => row.id === publicationId);
+  const canRequest = !!context && context.policyStatus !== "missing" && !!selected?.parts.includes(part);
+  const isGranted = action.result?.status === "committed" && action.result.decision === "GRANTED";
+  const receiptId = typeof action.result?.receiptId === "string" ? action.result.receiptId : null;
+  const canDownload = context?.contentDeliveryEnabled && isGranted && receiptId;
+
+  function clearView() {
+    setWorkspace(null); setLoadError(""); setPublicationId(""); setDownloadError(""); action.resetResult();
+  }
+
+  async function download() {
+    if (!canDownload) return;
+    setDownloading(true); setDownloadError("");
+    try {
+      const response = await authenticatedFetch("/access/receipts/" + encodeURIComponent(receiptId) + "/content");
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(typeof payload?.detail === "string" ? payload.detail : "Could not download the approved record.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      const name = /filename="(eal-publication\.[a-z]+)"/i.exec(response.headers.get("Content-Disposition") ?? "");
+      link.download = name?.[1] ?? "eal-publication";
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { setDownloadError(err instanceof Error ? err.message : "Could not download the approved record."); }
+    finally { setDownloading(false); }
+  }
+
+  return <>
+    <section className="heroCard">
+      <h2>Request access to a published record</h2>
+      <p>Pick the patient, choose the record and say why you need it. EAL checks the sharing rule using your enrolled account.</p>
+    </section>
+    <SigningKeyControl />
+    <section className="card">
+      <form data-testid="access-form" onSubmit={e => {
+        e.preventDefault();
+        if (canRequest) void action.send("/access-request", "ACCESS_EVALUATE", patient, { publishReceiptId: publicationId, targetPart: part, purpose });
+      }}>
+        <p>Requesting as <strong>{user?.organization ?? "…"}</strong></p>
+        <label>Patient<select value={patient} onChange={e => {
+          clearView(); setPatient(e.target.value); rememberPatient(e.target.value);
+        }} disabled={action.busy || downloading} required>{user?.patients.map(p => <option key={p}>{p}</option>)}</select></label>
+        {!context && patient && !loadError && <p role="status">Loading this patient's published records…</p>}
+        {context?.policyStatus === "missing" && <div className="infoBanner" role="status">
+          <p>No sharing rule has been saved for this patient.</p>
+          {user?.allowedPages.includes("/consent")
+            ? <Link href="/consent" onClick={() => rememberPatient(patient)}>Set the sharing rule</Link>
+            : <p>Ask your consent manager to set a sharing rule, then reload this list.</p>}
+        </div>}
+        {context?.policyStatus === "revoked" && <p className="infoBanner">The sharing rule was revoked. A new request can be recorded as denied.</p>}
+        {context && context.publications.length === 0 && <p className="infoBanner" role="status">No published records are ready yet. Publish a record for this patient and wait until it is committed.</p>}
+        {loadError && <p role="alert">{loadError}</p>}
+        <button type="button" className="secondaryButton" disabled={!patient || action.busy || downloading} onClick={() => {
+          clearView(); setReload(n => n + 1);
+        }}>Reload records</button>
+        {context && context.publications.length > 0 && <>
+          <label>Published record<select value={publicationId} onChange={e => {
+            const next = e.target.value;
+            setPublicationId(next);
+            setPart(context.publications.find(row => row.id === next)?.parts[0] ?? "bundle");
+            action.resetResult(); setDownloadError("");
+          }} required disabled={action.busy || downloading}>
+            <option value="">Choose a record</option>{context.publications.map(row => <option key={row.id} value={row.id}>{publicationLabel(row)}</option>)}
+          </select></label>
+          {selected && selected.parts.length > 1 && <label>Content to request<select value={part} onChange={e => {
+            setPart(e.target.value as ContentPart); action.resetResult(); setDownloadError("");
+          }} disabled={action.busy || downloading}>
+            {selected.parts.map(p => <option key={p} value={p}>{p === "file" ? "Original file" : "Structured FHIR data"}</option>)}
+          </select></label>}
+          <label>Why do you need access?<select value={purpose} onChange={e => {
+            setPurpose(e.target.value); action.resetResult(); setDownloadError("");
+          }} required disabled={action.busy || downloading}>
+            {PURPOSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+        </>}
+        <button className="primaryButton" type="submit" disabled={action.busy || downloading || !!action.pending || !canRequest}>
+          {action.busy ? "Checking the sharing rule…" : "Request access"}
+        </button>
+      </form>
+    </section>
+    <SignedOutcome action={action}>
+      {canDownload
+        ? <button type="button" className="primaryButton" disabled={downloading} onClick={download}>{downloading ? "Checking and downloading…" : "Download approved record"}</button>
+        : isGranted && <p className="muted">The decision is recorded. File delivery is not enabled in this deployment.</p>}
+      {downloadError && <p role="alert">{downloadError}</p>}
+    </SignedOutcome>
+  </>;
 }

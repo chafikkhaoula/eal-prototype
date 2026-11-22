@@ -16,6 +16,7 @@ API_ROLE_RULES = [
  ("/publish-event-async", {"Clinician","Admin"}), ("/publish-event", {"Clinician","Admin"}),
  ("/publish-document", {"Clinician","Admin"}), ("/ipfs/add-file", {"Admin"}),
  ("/consent", {"ConsentManager","Admin"}), ("/access-request", {"Requester","Admin"}),
+ ("/access", {"Requester","Admin"}),
  ("/publications/", {"Requester","ConsentManager","Auditor","Admin"}),
  ("/demo-patients/generate", {"Clinician","Admin"}),
  ("/requests/", {"Requester","ConsentManager","Admin"}), ("/audit/", {"Auditor","Admin"}),

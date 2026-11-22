@@ -90,7 +90,7 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
       setReady(true);
       return;
     }
-    if (currentSession && pathname === "/login") {
+    if (currentSession && pathname === "/login" && new URLSearchParams(window.location.search).get("activate") !== "1") {
       router.replace(getDefaultPath(currentSession));
       setReady(true);
       return;
@@ -128,7 +128,7 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
     );
   }
 
-  if (!session) {
+  if (!session || pathname === "/login") {
     return (
       <div className="publicShell">
         <a className="skipLink" href="#main-content">Skip to content</a>

@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import get_allowed_roles_for_path, is_open_path, verify_access_token
+from app.core.config import settings
 from app.routers.health import router as health_router
 from app.routers.publish import router as publish_router
 from app.routers.publish_async import router as publish_async_router
@@ -61,6 +62,9 @@ async def authz_middleware(request: Request, call_next):
             status_code=403,
             content={"detail": f"Role '{user_role}' is not allowed to access this endpoint"},
         )
+
+    if settings.EAL_CONTROLLED_CONTENT_ENABLED and path.startswith(("/view-cid/", "/verify-cid/")):
+        return JSONResponse(status_code=404, content={"detail": "Use a publication or access receipt"})
 
     if any(is_demo_patient(p) for p in payload.get("patients", [])):
         payload["patients"] = await run_in_threadpool(scoped_patients, payload["patients"])

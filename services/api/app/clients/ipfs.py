@@ -80,9 +80,18 @@ async def stat_cid(cid: str) -> dict:
         return response.json()
 
 
-async def cat_cid(cid: str) -> bytes:
+async def cat_cid(cid: str, *, max_bytes: int | None = None) -> bytes:
     url = f"{settings.IPFS_API_URL}/api/v0/cat"
     async with httpx.AsyncClient(timeout=60.0) as client:
+        if max_bytes is not None:
+            body = bytearray()
+            async with client.stream("POST", url, params={"arg": cid}) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes(64 * 1024):
+                    if len(body) + len(chunk) > max_bytes:
+                        raise ValueError("Stored content exceeds the delivery limit")
+                    body.extend(chunk)
+            return bytes(body)
         response = await client.post(url, params={"arg": cid})
         response.raise_for_status()
         return response.content

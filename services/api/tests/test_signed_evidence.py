@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +15,82 @@ from scripts.security.provision_identity import provision
 from scripts.security.signed_client import sign, unlock
 
 class SignedEvidenceTests(unittest.TestCase):
+    def test_access_workspace_lists_only_validated_publications_in_scope(self):
+        publish = {**self.publication, "txTimestamp": "2026-11-21T12:00:00Z", "fileCID": "file-cid"}
+        with patch("app.routers.access.get_patient_timeline", return_value=[
+            publish, {**publish, "id": "unvalidated", "validationPassed": False},
+            {**publish, "id": "outside-scope", "patientPseudoId": "p-2"},
+            {"id": "consent-receipt", "docType": "ConsentReceipt", "eventType": "CONSENT_CREATE"},
+        ]) as timeline, patch("app.routers.access.get_active_consent_policy", return_value=None):
+            result = self.client.get("/access/workspace/p-1", headers=self.headers())
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["policyStatus"], "missing")
+            self.assertEqual(result.json()["publications"], [{
+                "id": "pub-1", "resourceType": "Observation", "publishedAt": publish["txTimestamp"],
+                "parts": ["file", "bundle"],
+            }])
+            self.assertEqual(self.client.get("/access/workspace/other", headers=self.headers()).status_code, 403)
+            timeline.assert_called_once_with("p-1")
+
+    def test_missing_consent_endorsement_does_not_leave_an_unknown_receipt(self):
+        envelope = self.envelope()
+        with patch("app.clients.fabric.read_receipt", side_effect=RuntimeError("receipt does not exist")), \
+             patch("app.clients.fabric.fabric_client.invoke", side_effect=RuntimeError(
+                 "endorsement failure during invoke: consent policy for patient p-1 does not exist")):
+            response = self.client.post("/access-request", headers=self.headers(), json=envelope.model_dump())
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["detail"]["code"], "consent_required")
+            self.assertIs(response.json()["detail"]["requestSent"], False)
+
+    def test_controlled_delivery_requires_exact_current_grant_and_rechecks_before_release(self):
+        envelope = self.envelope()
+        _, _, grant_id, receipt = self.matching(envelope)
+        policy = json.loads(receipt["policySnapshotJSON"])
+        path = "/access/receipts/" + grant_id + "/content"
+        with (
+            patch.object(settings, "EAL_CONTROLLED_CONTENT_ENABLED", False),
+            patch("app.routers.access.cat_cid", new_callable=AsyncMock) as cat,
+        ):
+            self.assertEqual(self.client.get(path, headers=self.headers()).status_code, 404)
+            cat.assert_not_called()
+        with (
+            patch.object(settings, "EAL_CONTROLLED_CONTENT_ENABLED", True),
+            patch("app.routers.access.read_receipt", return_value=receipt) as find_grant,
+            patch("app.clients.fabric.read_receipt", return_value=self.publication),
+            patch("app.routers.access.get_active_consent_policy", return_value=policy) as current,
+            patch("app.routers.access.cat_cid", new_callable=AsyncMock, return_value=b'{"resourceType":"Bundle"}') as cat,
+        ):
+            self.assertEqual(self.client.get(path).status_code, 401)
+            self.assertEqual(self.client.get(path, headers=self.headers("operator")).status_code, 403)
+            self.assertEqual(self.client.get(path, headers=self.headers("clinician")).status_code, 403)
+            find_grant.return_value = dict(receipt, targetCID="another-file-cid")
+            self.assertEqual(self.client.get(path, headers=self.headers()).status_code, 403)
+            find_grant.return_value = dict(receipt, decision="DENIED")
+            self.assertEqual(self.client.get(path, headers=self.headers()).status_code, 403)
+            find_grant.return_value = receipt
+            current.return_value = dict(policy, version=2)
+            self.assertEqual(self.client.get(path, headers=self.headers()).status_code, 403)
+            class Later(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return datetime.now(timezone.utc) + timedelta(minutes=10)
+            with patch("app.services.signed_requests.datetime", Later):
+                self.assertEqual(self.client.get(path, headers=self.headers()).status_code, 403)
+            cat.assert_not_called()
+
+            current.return_value = policy
+            ok = self.client.get(path, headers=self.headers())
+            self.assertEqual(ok.status_code, 200)
+            self.assertEqual(ok.headers["cache-control"], "private, no-store")
+            self.assertIn("attachment", ok.headers["content-disposition"])
+            self.assertEqual(ok.content, b'{"resourceType":"Bundle"}')
+            cat.assert_awaited_once_with("bound-cid", max_bytes=10 * 1024 * 1024)
+            current.side_effect = [policy, dict(policy, enabled=False, version=2)]
+            race = self.client.get(path, headers=self.headers())
+            self.assertEqual(race.status_code, 403)
+            self.assertNotIn("resourceType", race.text)
+            self.assertEqual(self.client.get("/view-cid/bound-cid", headers=self.headers("operator")).status_code, 404)
+
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory();root = Path(cls.temp.name);cls.root = root

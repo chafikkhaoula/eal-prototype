@@ -19,7 +19,7 @@ jobs:
       - run: python -m unittest discover -s services/api/tests -q
         env:
           PYTHONPATH: services/api:.
-      - run: python -m unittest scripts.security.tests.test_generate_id_launcher scripts.security.tests.test_presentation_demo -q
+      - run: python -m unittest scripts.security.tests.test_generate_id_launcher scripts.security.tests.test_presentation_demo scripts.security.tests.test_copy_demo_browser_setup -q
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

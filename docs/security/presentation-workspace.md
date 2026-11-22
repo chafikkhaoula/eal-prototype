@@ -33,6 +33,22 @@ logins use the normal login page. Use the same browser profile and the same
 origin, `127.0.0.1:3100`. Setup is unnecessary for publish-only and audit-only
 accounts. Keep private enrollment material out of slides and screen sharing.
 
+If the operator has the original enrollment folder and the demo passwords
+have been rotated, `scripts/security/copy_demo_browser_setup.py` can instead
+copy a setup link protected with the current password. Run it in WSL with
+Python and `cryptography` installed:
+
+```bash
+python3 -B scripts/security/copy_demo_browser_setup.py \
+  --stage "$EAL_DEMO" --enrollment "$HOME/eal-v2-client-keys-20261110T204913Z" \
+  --account admin1
+```
+
+After `LIEN_COPIE`, paste into Chrome's address bar, enter the current login
+password, check **Remember this device**, and leave the old-password field
+blank. The helper checks the installed demo identity and uses the existing
+key. It does not start or replace any service.
+
 Rehearse the scenario with synthetic data:
 
 | Page | Demo action |

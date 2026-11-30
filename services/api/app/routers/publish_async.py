@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from app.models.publish import PublishObservationRequest
 from app.services.bundle_builder import build_publish_observation_bundle
@@ -6,9 +6,10 @@ from app.clients.hapi import validate_bundle, submit_transaction_bundle
 from app.clients.ipfs import add_json
 from app.services.publish_evidence import write_bundle_anchor
 from app.services.evidence import normalize_receipt
-from app.services.receipt_queue import enqueue_receipt, flush_queue
+from app.services.receipt_queue import enqueue_receipt, flush_queue, receipt_status
 from app.services.consent_store import get_consent_policy
-from app.clients.fabric import create_receipt
+from app.clients.fabric import create_receipt, read_receipt
+from app.routers.publish import authorize_publication
 
 router = APIRouter()
 
@@ -23,14 +24,12 @@ def validation_has_errors(operation_outcome: dict) -> bool:
 
 
 def _policy_version_for_patient(patient_pseudo_id: str) -> str:
-    policy = get_consent_policy(patient_pseudo_id)
-    if not policy:
-        return "0"
-    return str(policy["version"])
+    return "0"  # A publication does not assert an access/consent decision.
 
 
 @router.post("/publish-event-async")
-async def publish_event_async(payload: PublishObservationRequest):
+async def publish_event_async(payload: PublishObservationRequest, request: Request):
+    authorize_publication(request, payload.patientPseudoId, payload.organizationId)
     bundle = build_publish_observation_bundle(payload)
 
     validation_result = await validate_bundle(bundle)
@@ -66,7 +65,7 @@ async def publish_event_async(payload: PublishObservationRequest):
     queue_result = enqueue_receipt(queued_receipt)
 
     return {
-        "status": "ok",
+        "status": "pending",
         "mode": "async",
         "validationPassed": True,
         "bundleCID": bundle_cid,
@@ -85,9 +84,19 @@ async def flush():
     result = await run_in_threadpool(
         flush_queue,
         create_receipt,
+        read_receipt,
     )
     return {
         "status": "ok",
         "mode": "flush",
         **result,
     }
+
+@router.get("/queue/receipts/{receipt_id}")
+async def queued_receipt_status(receipt_id: str, request: Request):
+    result = await run_in_threadpool(receipt_status,receipt_id)
+    if not result:
+        raise HTTPException(status_code=404,detail="Queued receipt not found")
+    if request.state.user["role"] not in {"Admin","Researcher"} and result["patientPseudoId"] not in request.state.user.get("patients",[]):
+        raise HTTPException(status_code=403,detail="Patient outside enrolled scope")
+    return result

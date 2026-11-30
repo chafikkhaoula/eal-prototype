@@ -92,10 +92,14 @@ services:
       FABRIC_CRYPTO_BASE: /fabric/organizations
       CONSENT_STORE_PATH: /app/data/consent_policies.json
       RECEIPT_QUEUE_PATH: /app/data/pending_receipts.json
+      EAL_AUTH_SECRET: ${EAL_AUTH_SECRET:-}
+      EAL_AUTH_USERS_PATH: /app/data/identity/users.json
+      EAL_ACTOR_REGISTRY_PATH: /app/data/identity/actors.json
     ports:
       - "${API_PORT}:8000"
     volumes:
       - api_data:/app/data
+      - ${EAL_IDENTITY_DIRECTORY:-../../services/api/data/identity}:/app/data/identity:ro
       - ../../scripts:/app-root/scripts:ro
       - ../../docs/ig-lite:/app-root/docs/ig-lite:ro
       - ${FABRIC_SAMPLES_PATH}/bin:/fabric/bin:ro

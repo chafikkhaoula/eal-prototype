@@ -7,6 +7,10 @@ const RAW_API_BASE =
 
 export const API_BASE = RAW_API_BASE.replace(/\/$/, "");
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public data: unknown) { super(message); this.name = "ApiError"; }
+}
+
 export class AuthenticationError extends Error {
   constructor(message = "Authentication required") {
     super(message);
@@ -146,7 +150,7 @@ export async function apiRequest<T>(
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(getErrorMessage(data, response.status));
+    throw new ApiError(getErrorMessage(data, response.status), response.status, data);
   }
 
   return data as T;
@@ -260,7 +264,7 @@ export async function apiPostPublic<T = unknown>(
   const data = await parseResponse(response);
 
   if (!response.ok) {
-    throw new Error(getErrorMessage(data, response.status));
+    throw new ApiError(getErrorMessage(data, response.status), response.status, data);
   }
 
   return data as T;

@@ -150,7 +150,7 @@ func writeConsentMutation(ctx contractapi.TransactionContextInterface, issuer *g
 	return receipt, nil
 }
 
-func (s *SmartContract) UpsertConsentAndCreateReceipt(ctx contractapi.TransactionContextInterface,
+func (s *SmartContract) upsertConsentAndCreateReceipt(ctx contractapi.TransactionContextInterface,
 	id, patientPseudoId, allowedOrgsJSON, resourceTypesJSON, purpose, enabled, validFrom, validUntil, expectedVersion, profileVersion string,
 ) (*Receipt, error) {
 	issuer, current, expected, timestamp, err := consentMutationContext(ctx, id, patientPseudoId, expectedVersion, profileVersion)
@@ -181,7 +181,7 @@ func (s *SmartContract) UpsertConsentAndCreateReceipt(ctx contractapi.Transactio
 	return writeConsentMutation(ctx, issuer, id, profileVersion, "UpsertConsentAndCreateReceipt", event, decision, current, policy)
 }
 
-func (s *SmartContract) RevokeConsentAndCreateReceipt(ctx contractapi.TransactionContextInterface,
+func (s *SmartContract) revokeConsentAndCreateReceipt(ctx contractapi.TransactionContextInterface,
 	id, patientPseudoId, expectedVersion, profileVersion string,
 ) (*Receipt, error) {
 	issuer, current, _, timestamp, err := consentMutationContext(ctx, id, patientPseudoId, expectedVersion, profileVersion)

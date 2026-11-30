@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     CONSENT_STORE_PATH: str = "/app/data/consent_policies.json"
     RECEIPT_QUEUE_PATH: str = "/app/data/pending_receipts.json"
 
+    EAL_AUTH_SECRET: str = ""
+    EAL_AUTH_USERS_PATH: str = "/app/data/identity/users.json"
+    EAL_ACTOR_REGISTRY_PATH: str = "/app/data/identity/actors.json"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

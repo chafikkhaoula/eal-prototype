@@ -48,19 +48,32 @@ func atomicInvoke(t *testing.T, committed map[string][]byte, function string, ar
 	}
 	guard.creator = creator
 	stub := &atomicTestStub{guardStub: guard, failWrite: failWrite}
-	chaincode, err := contractapi.NewChaincode(new(SmartContract))
-	if err != nil {
-		t.Fatal(err)
-	}
-	response := chaincode.Invoke(stub)
+	// Historical transition regressions call private helpers; public unsigned
+	// entry points are exercised separately by signed boundary/dispatcher tests.
+	ctx := new(contractapi.TransactionContext)
+	ctx.SetStub(stub)
+	ctx.SetClientIdentity(configuredGatewayIdentity(t))
+	contract := new(SmartContract)
 	var receipt *Receipt
-	if response.Status == 200 {
-		receipt = new(Receipt)
-		if err := json.Unmarshal(response.Payload, receipt); err != nil {
-			t.Fatal(err)
-		}
+	switch function {
+	case "UpsertConsentAndCreateReceipt":
+		receipt, err = contract.upsertConsentAndCreateReceipt(ctx, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9])
+	case "RevokeConsentAndCreateReceipt":
+		receipt, err = contract.revokeConsentAndCreateReceipt(ctx, args[0], args[1], args[2], args[3])
+	case "CreateConsent":
+		_, err = contract.CreateConsent(ctx, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+	case "UpdateConsent":
+		_, err = contract.UpdateConsent(ctx, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])
+	case "RevokeConsent":
+		_, err = contract.RevokeConsent(ctx, args[0], args[1])
+	default:
+		t.Fatalf("unexpected transition helper %s", function)
 	}
-	return receipt, stub, response.Status
+	status := int32(200)
+	if err != nil {
+		status = 500
+	}
+	return receipt, stub, status
 }
 
 func atomicUpsertArgs(id, version string) []string {
@@ -233,9 +246,9 @@ func TestAtomicEntrypointsRequireGateway(t *testing.T) {
 				ctx.SetClientIdentity(who)
 				var err error
 				if method == "upsert" {
-					_, err = new(SmartContract).UpsertConsentAndCreateReceipt(ctx, "id", "patient", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "0", "profile")
+					_, err = new(SmartContract).upsertConsentAndCreateReceipt(ctx, "id", "patient", `["Org1MSP"]`, `["Observation"]`, "TREATMENT", "true", "", "", "0", "profile")
 				} else {
-					_, err = new(SmartContract).RevokeConsentAndCreateReceipt(ctx, "id", "patient", "1", "profile")
+					_, err = new(SmartContract).revokeConsentAndCreateReceipt(ctx, "id", "patient", "1", "profile")
 				}
 				if err == nil || len(stub.reads) != 0 || len(stub.writes) != 0 {
 					t.Fatal("atomic method lacks identity guard")
@@ -283,7 +296,7 @@ func TestAtomicCASPreventsOverwritingAnotherCommittedUpdate(t *testing.T) {
 func TestAccessReceiptPreservesExactEvaluatedPolicySnapshot(t *testing.T) {
 	ctx, stub := guardContext(t)
 	policy := putGuardPolicy(t, stub, nil)
-	receipt, err := new(SmartContract).EvaluateAccessAndCreateReceipt(ctx, "access-snapshot", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile")
+	receipt, err := new(SmartContract).evaluateAccessAndCreateReceipt(ctx, "access-snapshot", "patient-test", "Org1MSP", "Observation", "TREATMENT", "profile")
 	if err != nil {
 		t.Fatal(err)
 	}

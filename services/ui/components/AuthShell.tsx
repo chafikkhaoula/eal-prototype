@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { clearSigningKey } from "../lib/signing";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -72,7 +73,6 @@ const NAV_ITEMS: Array<{ href: string; label: string; description: string; icon:
   { href: "/consent", label: "Consent", description: "Sharing policies", icon: "consent" },
   { href: "/access", label: "Access", description: "Policy decisions", icon: "access" },
   { href: "/audit", label: "Audit", description: "Evidence timeline", icon: "audit" },
-  { href: "/benchmark", label: "Benchmark", description: "Runtime metrics", icon: "benchmark" },
 ];
 
 export default function AuthShell({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -113,6 +113,7 @@ export default function AuthShell({ children }: Readonly<{ children: React.React
   const initials = session?.user.username.slice(0, 2).toUpperCase() ?? "EA";
 
   function handleLogout() {
+    clearSigningKey();
     clearStoredSession();
     setSession(null);
     router.replace("/login");

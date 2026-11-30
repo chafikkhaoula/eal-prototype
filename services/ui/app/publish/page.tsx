@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { API_BASE, apiPost, apiPostForm } from "../../lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { apiGet, apiPost, apiPostForm } from "../../lib/api";
+import { getStoredSession } from "../../lib/session";
 import { FormSection } from "../../components/WorkspaceForm";
 
 type PublishResult = Record<string, unknown>;
@@ -199,11 +200,26 @@ export default function PublishPage() {
   const [docSubmitToFhir, setDocSubmitToFhir] = useState("false");
   const [docFile, setDocFile] = useState<File | null>(null);
 
+  useEffect(() => {
+    const user = getStoredSession()?.user;
+    if (user) { setObsOrganizationId(user.organization); setDocOrganizationId(user.organization); setObsPatientPseudoId(user.patients[0] ?? ""); setDocPatientPseudoId(user.patients[0] ?? ""); }
+  }, []);
+  const [queueStatus, setQueueStatus] = useState<Record<string, unknown> | null>(null);
   const [resultData, setResultData] = useState<PublishResult | null>(null);
   const [error, setError] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => setQueueStatus(null), [resultData]);
+  const queuedId = (resultData?.queuedReceipt as { id?: string } | undefined)?.id;
+  async function checkQueuedReceipt() {
+    if (!queuedId) return; setBusy(true); setError("");
+    try {
+      const state = await apiGet<Record<string, unknown>>("/queue/receipts/" + encodeURIComponent(queuedId)); setQueueStatus(state);
+      if (state.status === "committed") setResultData(old => old ? { ...old, status: "committed" } : old);
+    } catch { setError("Receipt status unavailable. Keep this reference and check again."); }
+    finally { setBusy(false); }
+  }
   const activePatientId = useMemo(() => {
     return tab === "observation" ? obsPatientPseudoId : docPatientPseudoId;
   }, [tab, obsPatientPseudoId, docPatientPseudoId]);
@@ -464,7 +480,7 @@ export default function PublishPage() {
                 </label>
                 <label>
                   Organization
-                  <input value={obsOrganizationId} onChange={(event) => setObsOrganizationId(event.target.value)} required />
+                  <input value={obsOrganizationId} readOnly required />
                 </label>
                 <label>
                   Purpose
@@ -631,7 +647,7 @@ export default function PublishPage() {
                 </label>
                 <label>
                   Organization
-                  <input value={docOrganizationId} onChange={(event) => setDocOrganizationId(event.target.value)} required />
+                  <input value={docOrganizationId} readOnly required />
                 </label>
                 <label>
                   Purpose
@@ -736,7 +752,7 @@ export default function PublishPage() {
           <section className="successCard" aria-live="polite" data-testid="publish-result">
             <div className="successHeader">
               <div>
-                <span className="heroBadge successBadge">Publish completed</span>
+                <span className="heroBadge successBadge">{resultData.status === "committed" ? "Publication committed" : "Receipt pending"}</span>
                 <h3>Result summary</h3>
               </div>
             </div>
@@ -744,6 +760,7 @@ export default function PublishPage() {
             <div className="summaryGrid">
               <SummaryRow label="Patient pseudonym" value={activePatientId} />
               <SummaryRow label="Validation passed" value={String(resultData.validationPassed ?? "")} />
+              <SummaryRow label="Evidence status" value={String(resultData.status ?? "")} />
               <SummaryRow label="Submitted to FHIR" value={String(resultData.submittedToFhir ?? "")} />
               <SummaryRow label="Bundle CID" value={primaryBundleCid} />
               <SummaryRow label="File CID" value={primaryFileCid} />
@@ -764,27 +781,10 @@ export default function PublishPage() {
                 Open audit page
               </a>
 
-              {primaryBundleCid ? (
-                <a
-                  className="actionLink"
-                  href={`${API_BASE}/verify-cid/${encodeURIComponent(primaryBundleCid)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Verify bundle CID
-                </a>
-              ) : null}
-
-              {primaryFileCid ? (
-                <a
-                  className="actionLink"
-                  href={`${API_BASE}/verify-cid/${encodeURIComponent(primaryFileCid)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Verify file CID
-                </a>
-              ) : null}
+              {queuedId && <div><p>Receipt reference: <code>{queuedId}</code></p>
+                <button type="button" onClick={checkQueuedReceipt} disabled={busy}>Check receipt status</button>
+                <p role="status">{String(queueStatus?.status ?? resultData.status)}. Pending receipts are processed by the operator.</p></div>}
+              <p className="muted">Use a committed publication receipt in Audit to verify its associated content.</p>
             </div>
           </section>
 

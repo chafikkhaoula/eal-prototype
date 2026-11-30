@@ -16,9 +16,22 @@ const patientTimelineIndex = "patient~ts~id"
 
 type SmartContract struct {
 	contractapi.Contract
+	registryJSON string // Unit fixtures only; production uses the compiled registry.
 }
 
 type Receipt struct {
+	EvidenceVersion   string `json:"evidenceVersion,omitempty" metadata:",optional"`
+	ActorID           string `json:"actorId,omitempty" metadata:",optional"`
+	ActorOrg          string `json:"actorOrg,omitempty" metadata:",optional"`
+	ActorRole         string `json:"actorRole,omitempty" metadata:",optional"`
+	ActorKeySHA256    string `json:"actorKeySHA256,omitempty" metadata:",optional"`
+	RegistrySHA256    string `json:"registrySHA256,omitempty" metadata:",optional"`
+	SignedRequestJSON string `json:"signedRequestJSON,omitempty" metadata:",optional"`
+	ActorSignature    string `json:"actorSignature,omitempty" metadata:",optional"`
+	RequestID         string `json:"requestId,omitempty" metadata:",optional"`
+	PublishReceiptID  string `json:"publishReceiptId,omitempty" metadata:",optional"`
+	TargetCID         string `json:"targetCID,omitempty" metadata:",optional"`
+
 	DocType                    string `json:"docType"`
 	ID                         string `json:"id"`
 	PatientPseudoID            string `json:"patientPseudoId"`
@@ -278,7 +291,7 @@ func evaluateConsentPolicy(
 		nil
 }
 
-func (s *SmartContract) EvaluateAccessAndCreateReceipt(
+func (s *SmartContract) evaluateAccessAndCreateReceipt(
 	ctx contractapi.TransactionContextInterface,
 	id string,
 	patientPseudoId string,

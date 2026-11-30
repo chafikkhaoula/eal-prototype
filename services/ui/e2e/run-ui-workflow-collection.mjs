@@ -1451,7 +1451,10 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  (async () => {
+    if (process.env.EAL_ALLOW_HISTORICAL_UI_PROTOCOL !== "1") throw new Error("Historical unsigned UI protocol: incompatible with evidence v2. Use test:ui:signed and scripts/security/signed_client.py. Enable EAL_ALLOW_HISTORICAL_UI_PROTOCOL=1 only against an intentionally restored historical deployment.");
+    await main();
+  })().catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
     process.exitCode = 1;
   });

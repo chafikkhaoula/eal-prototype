@@ -1,53 +1,68 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel
-
-from app.models.consent import ConsentRequest
-from app.services.consent_store import revoke_consent, upsert_consent_policy
-from app.services.atomic_consent import ConsentConflictError, ConsentOutcomeUnknown
+from cryptography.exceptions import InvalidSignature
+from app.clients.fabric import get_active_consent_policy, read_receipt
+from app.services.signed_requests import (SignedEnvelope, SignedServiceUnavailable, SignedConflict,
+                                         SignedOutcomeUnknown, verify_envelope, submit_signed)
 
 router = APIRouter()
 
-
-class ConsentRevokeRequest(BaseModel):
-    patientPseudoId: str
-
-
-def _response(result):
-    policy = result["policy"]
-    return {
-        "status": "ok", "consentState": "ledger", "policy": policy,
-        "receipt": result["receipt"], "fabricResult": result["fabricResult"],
-        **{key: policy.get(key) for key in ["patientPseudoId", "version", "updatedAt", "purpose", "enabled",
-                                         "allowedOrgs", "resourceTypes", "validFrom", "validUntil"]},
-    }
-
-
-def _http_error(error):
-    if isinstance(error, ConsentConflictError):
-        return HTTPException(status_code=409, detail={"raw": str(error), "receiptId": error.receipt_id,
-                                                     "code": "consent_version_conflict"})
-    if isinstance(error, ConsentOutcomeUnknown):
-        return HTTPException(status_code=503, detail={"raw": str(error), "receiptId": error.receipt_id,
-                                                     "code": "consent_outcome_unknown"})
-    if isinstance(error, ValueError):
-        return HTTPException(status_code=400, detail=str(error))
-    return HTTPException(status_code=500, detail={"raw": str(error)})
-
+async def execute_signed(envelope, request, operation):
+    try:
+        body,actor,rid = verify_envelope(envelope,request.state.user,operation)
+        if operation == "ACCESS_EVALUATE":
+            try:
+                published = await run_in_threadpool(read_receipt,body["parameters"]["publishReceiptId"])
+            except Exception as error:
+                if "does not exist" in str(error).lower():
+                    raise HTTPException(status_code=404,detail={"code":"target_not_found","requestSent":False}) from error
+                raise SignedServiceUnavailable("Publication query unavailable") from error
+            p = body["parameters"]
+            if (published.get("docType") != "PublishReceipt" or published.get("eventType") != "PUBLISH"
+                or published.get("validationPassed") is not True or published.get("patientPseudoId") != body["patientPseudoId"]
+                or not published.get("fileCID" if p["targetPart"] == "file" else "bundleCID")):
+                raise ValueError("Publication does not match signed patient/content part")
+        receipt = await run_in_threadpool(submit_signed,envelope,body,actor,rid)
+        return {"status":"committed","receiptId":rid,"receipt":receipt,
+                **{k:receipt.get(k) for k in ("patientPseudoId","decision","reason","policyVersion","requestOrg","publishReceiptId","targetCID")}}
+    except (PermissionError,InvalidSignature) as error:
+        raise HTTPException(status_code=403,detail={"code":"invalid_actor_proof","message":"Actor proof was not authorized"}) from error
+    except SignedConflict as error:
+        raise HTTPException(status_code=409,detail={"code":"policy_conflict","receiptId":error.receipt_id,"requestSent":True,"message":str(error)}) from error
+    except SignedOutcomeUnknown as error:
+        raise HTTPException(status_code=503,detail={"code":"outcome_unknown","receiptId":error.receipt_id,"message":str(error)}) from error
+    except SignedServiceUnavailable as error:
+        raise HTTPException(status_code=503,detail={"code":"service_unavailable","requestSent":False,"message":str(error)}) from error
+    except (ValueError,TypeError,KeyError) as error:
+        raise HTTPException(status_code=400,detail={"code":"request_rejected","requestSent":False,"message":str(error)}) from error
+    except (OSError,RuntimeError) as error:
+        raise HTTPException(status_code=503,detail={"code":"service_unavailable","requestSent":False,"message":"Identity or ledger service unavailable"}) from error
 
 @router.post("/consent")
-async def set_consent(payload: ConsentRequest):
-    try:
-        result = await run_in_threadpool(upsert_consent_policy, payload.model_dump())
-        return _response(result)
-    except Exception as error:
-        raise _http_error(error) from error
-
+async def set_consent(payload: SignedEnvelope, request: Request):
+    return await execute_signed(payload,request,"CONSENT_UPSERT")
 
 @router.post("/consent/revoke")
-async def revoke_patient_consent(payload: ConsentRevokeRequest):
+async def revoke_patient_consent(payload: SignedEnvelope, request: Request):
+    return await execute_signed(payload,request,"CONSENT_REVOKE")
+
+@router.get("/consent/active/{patient}")
+async def active_consent(patient: str, request: Request):
+    if patient not in request.state.user.get("patients",[]):
+        raise HTTPException(status_code=403,detail="Patient outside enrolled scope")
     try:
-        result = await run_in_threadpool(revoke_consent, payload.patientPseudoId)
-        return _response(result)
+        policy = await run_in_threadpool(get_active_consent_policy,patient)
     except Exception as error:
-        raise _http_error(error) from error
+        raise HTTPException(status_code=503,detail="Ledger query unavailable") from error
+    return {"policy":policy,"version":policy["version"] if policy else 0}
+
+@router.get("/requests/{receipt_id}")
+async def signed_request_status(receipt_id: str, request: Request):
+    try:
+        receipt = await run_in_threadpool(read_receipt,receipt_id)
+    except Exception as error:
+        status = 404 if "does not exist" in str(error).lower() else 503
+        raise HTTPException(status_code=status,detail={"status":"not_observed" if status == 404 else "unknown","receiptId":receipt_id}) from error
+    if receipt.get("actorId") != request.state.user["actorId"]:
+        raise HTTPException(status_code=403,detail="Receipt belongs to another actor")
+    return {"status":"committed","receiptId":receipt_id,"receipt":receipt,"decision":receipt.get("decision")}

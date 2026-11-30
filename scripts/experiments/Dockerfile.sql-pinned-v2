@@ -1,0 +1,8 @@
+ARG EAL_API_BASE
+FROM ${EAL_API_BASE}
+ARG EAL_SQLITE_LIBRARY_SHA256
+COPY libsqlite3.so.0 /opt/eal-sqlite/libsqlite3.so.0
+COPY sql_reference_v2.py sql_http_reference_v2.py seed_sql_http_v2.py sqlite_baseline_v2.py check_sqlite_pilot_v2.py /opt/eal-sql/
+RUN mkdir -p /app/data/identity /sql-data
+ENV PYTHONPATH=/opt/eal-sql:/app PYTHONDONTWRITEBYTECODE=1 EAL_SQL_DATABASE=/sql-data/reference.sqlite LD_LIBRARY_PATH=/opt/eal-sqlite EAL_SQLITE_LIBRARY_SHA256=${EAL_SQLITE_LIBRARY_SHA256}
+CMD ["uvicorn", "sqlite_baseline_v2:create_from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -1,0 +1,6 @@
+{
+  "origin": "Node WebCrypto P-256/SHA-256, raw P1363 signature",
+  "publicKeySPKI": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpJJxmiYnikITGo1FVYt6RLKR-qGQt8V494Lq9lUgUBJ45Z1f_M0AnP-7Y_liRsQ7jhYKngCgvzIc2ZB3BwiMuA",
+  "body": "{\"schema\":\"EAL_SIGNED_REQUEST_V1\",\"actorId\":\"browser-user\",\"operation\":\"ACCESS_EVALUATE\",\"requestId\":\"webcrypto-vector-1\",\"issuedAt\":\"2026-11-10T12:00:00.000Z\",\"expiresAt\":\"2026-11-10T12:04:00.000Z\",\"patientPseudoId\":\"p-interop-é\",\"profileVersion\":\"eal-ig-lite-1.0.0\",\"parameters\":{\"publishReceiptId\":\"published\",\"targetPart\":\"bundle\",\"purpose\":\"treatment\"}}",
+  "signature": "yuFvxn5AHfMcEF4qH32aGIhHl5gX_BY1T2Iy6SyRxCtCoNCcYPCA8RF0Ypb-w_grQgDjYp9px-xZV853wZ0NhQ"
+}

@@ -14,6 +14,7 @@ This branch implements signed evidence v2. Its coordinated activation target is 
 `GRANTED` is recorded policy evidence. The prototype does not implement protected off-chain data release. Enrollment, publication assertions and gateway time remain trust assumptions. Use synthetic data for the supplied demonstration protocol.
 
 - [Protocol, invariants and limitations](docs/security/evidence-v2.md)
+- [Run the anchored offline verifier](services/fabric/chaincode/receipts-go/cmd/evidence-verifier-anchored)
 - [Activation and operator preflight](docs/security/evidence-v2-activation.md)
 - [Evaluation and comparison protocol](docs/experiments/evidence-v2-protocol.md)
 - [Validation record](docs/experiments/evidence-v2-validation.md)

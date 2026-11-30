@@ -69,11 +69,17 @@ Publication validation/provenance remains a gateway assertion; publication is no
 
 ## Separate offline verification
 
+### Original replay verifier
+
 The Go verifier under `cmd/evidence-verifier` does not import the chaincode evaluator. It checks native protobuf block data hashes/adjacent links, creator/nonce transaction IDs, gateway envelope signatures, proposal hashes, endorsement signature integrity, intent/target/policy binding, exact nonce/index/policy/receipt writes, point-read MVCC consistency and seven named exports against valid writes. Invalid candidate receipts cannot appear as committed export entries.
 
 The closed profile expects `mychannel`, `receipts` version 1.11, three distinct configured MSP labels among Org1–Org4, a complete controlled window and point reads. Predecessor versions outside the capture fail `INCOMPLETE_WINDOW`. Configuration/lifecycle transactions, other chaincodes and unsupported statuses are rejected. Use fresh synthetic patients and include their initial publication and policy creation.
 
 Capture/registry digests must be independently established. Local hashing alone authenticates neither source. Full MSP CA chains, revocation/configuration history and orderer signatures are not validated; captured validation metadata is part of the anchored evidence assumption. Endorser labels/signatures are not independent membership or institutional governance proof. Seven matching co-located peer captures are not seven independent custodians. A separate implementation does not imply a third-party audit.
+
+### Anchored replay verifier
+
+The [anchored command](../../services/fabric/chaincode/receipts-go/cmd/evidence-verifier-anchored) also checks the orderer signatures, channel membership, committed endorsement policy and transaction envelope boundaries using pinned channel and definition blocks. Its report covers only the stated block window. The study used anchors from one operator.
 
 ## Primary references
 
